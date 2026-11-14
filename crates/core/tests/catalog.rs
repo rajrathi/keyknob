@@ -63,3 +63,12 @@ fn labels_read_well() {
     assert_eq!(label("key:ctrl"), "Ctrl");
     assert_eq!(label("mouse:1"), "Mouse Left");
 }
+
+#[test]
+fn items_carry_their_stored_bytes() {
+    for g in catalog() {
+        for it in g.items {
+            assert_eq!(it.hex, hex::encode(Action::parse(&it.spec).unwrap().to_bytes()), "{}", it.spec);
+        }
+    }
+}

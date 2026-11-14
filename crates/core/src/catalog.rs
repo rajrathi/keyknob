@@ -8,6 +8,8 @@ use serde::Serialize;
 pub struct CatalogItem {
     pub label: String,
     pub spec: String,
+    /// The 4 bytes this item stores, as hex (to highlight a key's current function).
+    pub hex: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -20,7 +22,7 @@ fn item(spec: &str) -> CatalogItem {
     let a = Action::parse(spec).expect("catalog spec must parse");
     let d = a.describe();
     let label = d.strip_prefix("Firmware: ").map(str::to_string).unwrap_or(d);
-    CatalogItem { label, spec: spec.to_string() }
+    CatalogItem { label, spec: spec.to_string(), hex: hex::encode(a.to_bytes()) }
 }
 
 fn group(name: &'static str, specs: impl IntoIterator<Item = String>) -> CatalogGroup {

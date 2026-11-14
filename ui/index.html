@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Keyknob</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Keyknob</h1>
+      <span id="status" class="pill" role="status" aria-live="polite">Connecting…</span>
+      <div class="spacer"></div>
+      <button id="reconnect" type="button">Reconnect</button>
+      <button id="backup" type="button">Backup…</button>
+      <button id="restore" type="button">Restore…</button>
+    </header>
+    <main class="main">
+      <section class="board-area" aria-label="Keyboard">
+        <div class="tabs" role="tablist" aria-label="Layer">
+          <button role="tab" id="tab-0" aria-selected="true" data-layer="0" type="button">Base</button>
+          <button role="tab" id="tab-1" aria-selected="false" data-layer="1" type="button">Fn</button>
+        </div>
+        <div id="board" class="board" role="grid" aria-label="Keys"></div>
+        <p class="hint" id="hint">Click a key to change what it does. Changes are saved to the keyboard and checked straight away.</p>
+      </section>
+      <aside id="panel" class="panel" aria-label="Key settings" hidden>
+        <div class="panel-head">
+          <div>
+            <div class="panel-key" id="panel-key"></div>
+            <div class="panel-current" id="panel-current"></div>
+          </div>
+          <button id="panel-close" type="button" class="ghost" aria-label="Close">✕</button>
+        </div>
+        <div id="panel-msg" class="msg" role="alert" hidden></div>
+        <label class="search-label" for="search">Find a function</label>
+        <input id="search" type="search" placeholder="e.g. volume, F13, ctrl" autocomplete="off" />
+        <div id="list" class="list"></div>
+        <button id="reset-key" type="button" class="secondary">Reset this key</button>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
