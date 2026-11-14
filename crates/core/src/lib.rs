@@ -9,6 +9,7 @@ pub mod keyboard;
 pub mod layer;
 pub mod layout;
 pub mod led;
+pub mod macros;
 pub mod report;
 pub mod session;
 pub mod transport;
