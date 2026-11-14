@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod backup;
+pub mod catalog;
 pub mod frame;
 pub mod keyboard;
 pub mod layer;
