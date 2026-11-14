@@ -97,7 +97,7 @@ fn run(cmd: Cmd) -> Result<(), Error> {
                         layers.push(Some(l));
                     }
                     Err(e) => {
-                        let bytes = kb.read_reply_raw(0x03, i).map(|b| hex_dump(&b)).unwrap_or_else(|e| e.to_string());
+                        let bytes = kb.read_reply_raw(0x03, i, 512).map(|b| hex_dump(&b)).unwrap_or_else(|e| e.to_string());
                         raw.push_str(&format!("Layer {i} unreadable ({e}); raw reply: {bytes}\n"));
                         layers.push(None);
                     }
@@ -106,7 +106,7 @@ fn run(cmd: Cmd) -> Result<(), Error> {
             let led = match kb.read_led() {
                 Ok(l) => Some(l),
                 Err(e) => {
-                    let bytes = kb.read_reply_raw(0x04, 0).map(|b| hex_dump(&b)).unwrap_or_else(|e| e.to_string());
+                    let bytes = kb.read_reply_raw(0x04, 0, 128).map(|b| hex_dump(&b)).unwrap_or_else(|e| e.to_string());
                     raw.push_str(&format!("LED block unreadable ({e}); raw reply: {bytes}\n"));
                     None
                 }

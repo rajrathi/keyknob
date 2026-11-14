@@ -1,8 +1,8 @@
 //! Timed reads/writes and verified layer writes on top of a `FeatureTransport`.
 
 use crate::frame::{decode_reply, encode_read_request, encode_write, REPORT_ID, REPORT_LEN};
-use crate::layer::Layer;
-use crate::led::LedBlock;
+use crate::layer::{Layer, LAYER_BYTES};
+use crate::led::{LedBlock, LED_BYTES};
 use crate::transport::{FeatureTransport, Sleeper};
 use crate::Error;
 
@@ -37,14 +37,14 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
         &self.s
     }
 
-    pub fn read(&mut self, cmd: u8, sub: u8) -> Result<Vec<u8>, Error> {
-        let buf = self.read_reply_raw(cmd, sub)?;
-        decode_reply(cmd, &buf)
+    pub fn read(&mut self, cmd: u8, sub: u8, len: u16) -> Result<Vec<u8>, Error> {
+        let buf = self.read_reply_raw(cmd, sub, len)?;
+        decode_reply(cmd, len as usize, &buf)
     }
 
     /// The undecoded GetFeature reply, for diagnostics.
-    pub fn read_reply_raw(&mut self, cmd: u8, sub: u8) -> Result<Vec<u8>, Error> {
-        self.t.send_feature(&encode_read_request(cmd, sub))?;
+    pub fn read_reply_raw(&mut self, cmd: u8, sub: u8, len: u16) -> Result<Vec<u8>, Error> {
+        self.t.send_feature(&encode_read_request(cmd, sub, len))?;
         self.s.sleep_ms(READ_WAIT_MS);
         let mut buf = [0u8; REPORT_LEN];
         buf[0] = REPORT_ID;
@@ -76,7 +76,7 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
         if layer >= LAYERS {
             return Err(Error::BadLayer(format!("layer {layer} does not exist (0..{})", LAYERS - 1)));
         }
-        let payload = self.read(CMD_KEYMAP, layer)?;
+        let payload = self.read(CMD_KEYMAP, layer, LAYER_BYTES as u16)?;
         Layer::parse(layer, &payload)
     }
 
@@ -87,7 +87,7 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
     }
 
     pub fn read_led(&mut self) -> Result<LedBlock, Error> {
-        LedBlock::parse(&self.read(CMD_LED, 0)?)
+        LedBlock::parse(&self.read(CMD_LED, 0, LED_BYTES as u16)?)
     }
 
     /// Read → write → read back. On a mismatch the previous layer is written

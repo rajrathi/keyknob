@@ -35,7 +35,7 @@ fn kb_with(replies: Vec<Vec<u8>>) -> Keyboard<MockTransport, NoSleep> {
 fn read_layer_sends_request_and_parses() {
     let mut kb = kb_with(vec![reply(0x83, &base())]);
     let l = kb.read_layer(0).unwrap();
-    assert_eq!(&kb.t().sent[0][..3], &[0x06, 0x83, 0x00]);
+    assert_eq!(&kb.t().sent[0][..8], &[0x06, 0x83, 0x00, 0, 1, 0, 0x00, 0x02]);
     assert_eq!(kb.t().sent[0].len(), 520);
     assert_eq!(l.get(0).to_bytes(), [0, 0, 0, 0x29]);
     assert_eq!(kb.s().total_ms.get(), 20);
@@ -56,7 +56,7 @@ fn read_led_block() {
     led[0x0a] = 7;
     let mut kb = kb_with(vec![reply(0x84, &led)]);
     assert_eq!(kb.read_led().unwrap().effect(), 7);
-    assert_eq!(kb.t().sent[0][1], 0x84);
+    assert_eq!(&kb.t().sent[0][..8], &[0x06, 0x84, 0, 0, 1, 0, 0x80, 0]);
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn probe_reads_layer_without_sanity_check() {
 #[test]
 fn raw_reply_is_returned_undecoded_for_diagnostics() {
     let mut kb = kb_with(vec![reply(0x84, &[9, 9])]);
-    let r = kb.read_reply_raw(0x03, 1).unwrap();
+    let r = kb.read_reply_raw(0x03, 1, 512).unwrap();
     assert_eq!(r.len(), 520);
     assert_eq!(&r[..2], &[0x06, 0x84]);
     assert_eq!(&kb.t().sent[0][..3], &[0x06, 0x83, 0x01]);

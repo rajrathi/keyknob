@@ -26,8 +26,10 @@ fn write_rejects_empty() {
 
 #[test]
 fn read_request_sets_high_bit() {
-    let r = encode_read_request(0x03, 2);
-    assert_eq!(&r[..8], &[0x06, 0x83, 0x02, 0, 1, 0, 0, 0]);
+    // the request carries the length we want back (vendor: 06 84 00 00 01 00 80 00)
+    let r = encode_read_request(0x03, 2, 512);
+    assert_eq!(&r[..8], &[0x06, 0x83, 0x02, 0, 1, 0, 0x00, 0x02]);
+    assert_eq!(&encode_read_request(0x04, 0, 128)[..8], &[0x06, 0x84, 0, 0, 1, 0, 0x80, 0]);
     assert_eq!(r.len(), 520);
 }
 
@@ -38,7 +40,10 @@ fn decode_ok() {
     b[1] = 0x83;
     b[6] = 4;
     b[8..12].copy_from_slice(&[1, 2, 3, 4]);
-    assert_eq!(decode_reply(0x03, &b).unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(decode_reply(0x03, 4, &b).unwrap(), vec![1, 2, 3, 4]);
+    // the payload length comes from what we asked for, not the reply header
+    b[6] = 0;
+    assert_eq!(decode_reply(0x03, 4, &b).unwrap(), vec![1, 2, 3, 4]);
 }
 
 #[test]
@@ -47,13 +52,11 @@ fn decode_rejects_wrong_cmd_bad_len_bad_id() {
     b[0] = 6;
     b[1] = 0x84;
     b[6] = 4;
-    assert!(matches!(decode_reply(0x03, &b), Err(Error::BadReply(_))));
+    assert!(matches!(decode_reply(0x03, 4, &b), Err(Error::BadReply(_))));
     b[1] = 0x83;
-    b[6] = 0x01;
-    b[7] = 0x02; // 513
-    assert!(matches!(decode_reply(0x03, &b), Err(Error::BadReply(_))));
+    assert!(matches!(decode_reply(0x03, 513, &b), Err(Error::BadReply(_))));
+    // the 8-byte echo the real board sent when we asked for 0 bytes
+    assert!(matches!(decode_reply(0x03, 512, &b[..8]), Err(Error::BadReply(_))));
     b[0] = 0x05;
-    b[6] = 4;
-    b[7] = 0;
-    assert!(matches!(decode_reply(0x03, &b), Err(Error::BadReply(_))));
+    assert!(matches!(decode_reply(0x03, 4, &b), Err(Error::BadReply(_))));
 }

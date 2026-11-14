@@ -38,15 +38,17 @@ pub fn encode_write(cmd: u8, sub: u8, payload: &[u8]) -> Result<Vec<[u8; REPORT_
         .collect())
 }
 
-/// Header-only read request (`cmd | 0x80`).
-pub fn encode_read_request(cmd: u8, sub: u8) -> [u8; REPORT_LEN] {
+/// Header-only read request (`cmd | 0x80`). The length field must carry how
+/// many bytes we want back; with 0 the board answers with an empty echo.
+pub fn encode_read_request(cmd: u8, sub: u8, len: u16) -> [u8; REPORT_LEN] {
     let mut buf = [0u8; REPORT_LEN];
-    header(&mut buf, cmd | 0x80, sub, 1, 0, 0);
+    header(&mut buf, cmd | 0x80, sub, 1, 0, len);
     buf
 }
 
-/// Validates a GetFeature reply for `cmd` and returns its payload.
-pub fn decode_reply(cmd: u8, buf: &[u8]) -> Result<Vec<u8>, Error> {
+/// Validates a GetFeature reply for `cmd` and returns the `len` payload bytes
+/// we asked for (taken from byte 8, as the vendor driver does).
+pub fn decode_reply(cmd: u8, len: usize, buf: &[u8]) -> Result<Vec<u8>, Error> {
     if buf.len() < HEADER {
         return Err(Error::BadReply(format!("only {} bytes", buf.len())));
     }
@@ -60,9 +62,11 @@ pub fn decode_reply(cmd: u8, buf: &[u8]) -> Result<Vec<u8>, Error> {
             cmd & 0x7f
         )));
     }
-    let len = u16::from_le_bytes([buf[6], buf[7]]) as usize;
-    if len > MAX_PAYLOAD || HEADER + len > buf.len() {
-        return Err(Error::BadReply(format!("payload length {len}")));
+    if len > MAX_PAYLOAD {
+        return Err(Error::BadReply(format!("asked for {len} bytes, max {MAX_PAYLOAD}")));
+    }
+    if HEADER + len > buf.len() {
+        return Err(Error::BadReply(format!("short reply: {} bytes for a {len}-byte read", buf.len())));
     }
     Ok(buf[HEADER..HEADER + len].to_vec())
 }
