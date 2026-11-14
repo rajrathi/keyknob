@@ -194,7 +194,7 @@ async function init() {
   $("reset-key").addEventListener("click", () => {
     if (selected === null) return;
     const fac = factory[layer].get(selected);
-    if (fac) apply(selected, `raw:${fac}`, true);
+    if (fac) apply(selected, `raw:${fac}`);
   });
   $("reconnect").addEventListener("click", refreshStatus);
   $("backup").addEventListener("click", async () => {
