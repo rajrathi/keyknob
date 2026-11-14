@@ -254,7 +254,7 @@ keyboard.
    the LED block and the macro buffer; confirm the protocol facts on this
    exact board; find the knob slots. Gate for everything else.
 1. **Core + keymap UI:** transport, protocol, safety, backup, keymap editor.
-2. **Knob helper:** F13–F15 mapping, listener + actions on Linux first (the
+2. **Knob helper:** F15 press + volume-key interception, listener + actions on Linux first (the
    owner's machine), then Windows and macOS; per-app rules.
 3. **Macros.**
 4. **Lighting, sleep, profiles, battery.**
