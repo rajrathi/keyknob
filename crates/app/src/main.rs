@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, State, Wry};
 
 type Sess = Session<HidTransport, RealSleep, HidConnector>;
 
@@ -126,11 +126,20 @@ fn set_lighting(state: State<AppState>, change: api::LightingChange) -> Result<a
     api::set_lighting(&mut state.lock(), change)
 }
 
+/// Shows the window, creating it again if it was closed.
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        return;
+    }
+    let built = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+        .title("Keyknob")
+        .inner_size(1280.0, 620.0)
+        .min_inner_size(1100.0, 560.0)
+        .build();
+    if let Err(e) = built {
+        eprintln!("Keyknob: couldn't open the window: {e}");
     }
 }
 
@@ -231,13 +240,6 @@ fn main() {
             app.manage(TrayToggle(toggle));
             Ok(())
         })
-        .on_window_event(|w, e| {
-            // Closing the window keeps Keyknob (and the knob) running in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = e {
-                api.prevent_close();
-                let _ = w.hide();
-            }
-        })
         .invoke_handler(tauri::generate_handler![
             connect,
             poll,
@@ -260,6 +262,16 @@ fn main() {
             get_lighting,
             set_lighting
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Keyknob");
+        .build(tauri::generate_context!())
+        .expect("error while building Keyknob")
+        .run(|_app, event| {
+            // Closing the window destroys it (hiding a WebKitGTK window on
+            // Wayland + NVIDIA drops the compositor connection); Keyknob and
+            // the knob keep running in the tray. Only "Quit" (exit code set) exits.
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
