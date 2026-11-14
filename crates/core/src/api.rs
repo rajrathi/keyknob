@@ -60,11 +60,20 @@ fn check_ui_layer(layer: u8) -> Result<(), String> {
     Ok(())
 }
 
-pub fn connect<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Status {
-    match s.connect() {
+fn status(r: Result<Option<std::path::PathBuf>, Error>) -> Status {
+    match r {
         Ok(made) => Status { connected: true, message: None, backup_path: made.map(|p| p.display().to_string()) },
         Err(e) => Status { connected: false, message: Some(e.to_string()), backup_path: None },
     }
+}
+
+pub fn connect<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Status {
+    status(s.connect())
+}
+
+/// Periodic check: notices an unplugged cable and reconnects when it's back.
+pub fn poll<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Status {
+    status(s.poll())
 }
 
 pub fn get_layout() -> Vec<KeyDto> {

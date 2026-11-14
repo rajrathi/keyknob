@@ -60,3 +60,4 @@ button.secondary { margin-top: 12px; }
 .msg .actions { display: flex; gap: 8px; margin-top: 8px; }
 .msg .actions .danger { border-color: var(--danger); color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.board.offline { opacity: 0.45; filter: grayscale(1); }

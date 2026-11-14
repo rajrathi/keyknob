@@ -13,6 +13,10 @@ pub trait FeatureTransport {
     fn send_feature(&mut self, buf: &[u8]) -> Result<(), Error>;
     /// `buf[0]` is preset to the report id by the caller.
     fn get_feature(&mut self, buf: &mut [u8]) -> Result<usize, Error>;
+    /// Cheap check that the device is still plugged in (no I/O to the device).
+    fn still_present(&mut self) -> bool {
+        true
+    }
 }
 
 pub trait Sleeper {
@@ -56,8 +60,10 @@ pub fn map_open_error(msg: &str) -> Error {
 pub struct HidTransport {
     dev: hidapi::HidDevice,
     // Kept alive for as long as the device is open: on the C backends
-    // (macOS/Windows) dropping the API context calls hid_exit().
-    _api: hidapi::HidApi,
+    // (macOS/Windows) dropping the API context calls hid_exit(). Also used
+    // to re-enumerate for `still_present`.
+    api: hidapi::HidApi,
+    path: String,
 }
 
 impl HidTransport {
@@ -73,9 +79,9 @@ impl HidTransport {
             })
             .collect();
         let path = select_device(&cands)?;
-        let cpath = std::ffi::CString::new(path).map_err(|e| Error::Hid(e.to_string()))?;
+        let cpath = std::ffi::CString::new(path.clone()).map_err(|e| Error::Hid(e.to_string()))?;
         let dev = api.open_path(&cpath).map_err(|e| map_open_error(&e.to_string()))?;
-        Ok(HidTransport { dev, _api: api })
+        Ok(HidTransport { dev, api, path })
     }
 }
 
@@ -85,5 +91,12 @@ impl FeatureTransport for HidTransport {
     }
     fn get_feature(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
         self.dev.get_feature_report(buf).map_err(|e| Error::Hid(e.to_string()))
+    }
+    fn still_present(&mut self) -> bool {
+        if self.api.refresh_devices().is_err() {
+            return false;
+        }
+        let path = self.path.as_str();
+        self.api.device_list().any(|d| d.path().to_string_lossy() == path)
     }
 }

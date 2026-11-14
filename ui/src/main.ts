@@ -2,7 +2,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, NEEDS_FORCE } from "./api";
 import { renderBoard, type BoardState } from "./keyboard";
 import { renderPicker } from "./picker";
-import type { CatalogGroup, KeyDto, SlotDto } from "./types";
+import type { CatalogGroup, KeyDto, SlotDto, Status } from "./types";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -13,6 +13,9 @@ const slots: Map<number, SlotDto>[] = [new Map(), new Map()];
 const factory: Map<number, string>[] = [new Map(), new Map()];
 let selected: number | null = null;
 let busy: number | null = null;
+let connected = false;
+let offlineText = "";
+const POLL_MS = 2000;
 /** Edits run one at a time, in click order. */
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -28,6 +31,7 @@ function boardState(): BoardState {
 }
 
 function redraw() {
+  $("board").classList.toggle("offline", !connected);
   renderBoard($("board"), boardState(), pickKey);
   if (selected !== null) renderPanel();
 }
@@ -69,6 +73,12 @@ function renderPanel() {
   const code = document.createElement("code");
   code.textContent = cur?.hex ?? "";
   c.append(code);
+  if (!connected) {
+    showMsg(offlineText || "Keyboard not connected.");
+    $("list").replaceChildren();
+    ($("reset-key") as HTMLButtonElement).disabled = true;
+    return;
+  }
   renderPicker($("list"), catalog, ($("search") as HTMLInputElement).value, cur?.hex, choose);
   const fac = factory[layer].get(selected);
   ($("reset-key") as HTMLButtonElement).disabled = !fac || fac === cur?.hex;
@@ -121,26 +131,50 @@ async function loadLayers() {
   }
 }
 
+/** Applies a connection status; reloads layers when the board (re)appears. */
+async function applyStatus(st: Status) {
+  const was = connected;
+  connected = st.connected;
+  if (!st.connected) {
+    offlineText = st.message ?? "Keyboard not connected.";
+    setStatus(false, offlineText);
+    if (was || selected !== null) redraw();
+    return;
+  }
+  setStatus(true, "Connected (USB-C)");
+  if (st.backupPath) $("hint").textContent = `First backup of your keyboard saved to ${st.backupPath}`;
+  if (!was) {
+    await loadLayers();
+    hideMsg();
+    redraw();
+  }
+}
+
 async function refreshStatus() {
   try {
-    const st = await api.connect();
-    if (!st.connected) {
-      setStatus(false, st.message ?? "Not connected");
-      return;
-    }
-    setStatus(true, "Connected (USB-C)");
-    if (st.backupPath) $("hint").textContent = `First backup of your keyboard saved to ${st.backupPath}`;
-    await loadLayers();
+    connected = false; // connect() re-reads the board
+    await applyStatus(await api.connect());
   } catch (e) {
     setStatus(false, errorText(e));
   }
-  redraw();
+}
+
+function startPolling() {
+  setInterval(async () => {
+    if (busy !== null) return; // an edit is talking to the board
+    try {
+      await applyStatus(await api.poll());
+    } catch {
+      /* the next tick tries again */
+    }
+  }, POLL_MS);
 }
 
 async function init() {
   [layout, catalog] = await Promise.all([api.layout(), api.catalog()]);
   redraw();
   await refreshStatus();
+  startPolling();
 
   for (const tab of document.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
     tab.addEventListener("click", () => {

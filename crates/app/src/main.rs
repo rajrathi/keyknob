@@ -29,6 +29,11 @@ fn connect(state: State<AppState>) -> Status {
 }
 
 #[tauri::command]
+fn poll(state: State<AppState>) -> Status {
+    api::poll(&mut state.lock())
+}
+
+#[tauri::command]
 fn get_layout() -> Vec<KeyDto> {
     api::get_layout()
 }
@@ -70,6 +75,7 @@ fn main() {
         .manage(AppState(Mutex::new(Session::new(HidConnector, real_sleep, backup_dir))))
         .invoke_handler(tauri::generate_handler![
             connect,
+            poll,
             get_layout,
             get_catalog,
             get_layer,

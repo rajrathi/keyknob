@@ -44,7 +44,7 @@ impl<T: FeatureTransport, S: Sleeper, C: Connector<T>> Session<T, S, C> {
     /// Connects, reads Base and Fn, and makes the first automatic backup if
     /// none exists yet (returning its path).
     pub fn connect(&mut self) -> Result<Option<PathBuf>, Error> {
-        self.kb = None;
+        self.disconnect();
         let t = self.connector.connect()?;
         let mut kb = Keyboard::new(t, (self.make_sleeper)());
         for i in 0..UI_LAYERS {
@@ -63,16 +63,42 @@ impl<T: FeatureTransport, S: Sleeper, C: Connector<T>> Session<T, S, C> {
         self.layers.get(i as usize)?.as_ref()
     }
 
+    fn disconnect(&mut self) {
+        self.kb = None;
+        self.layers = [None, None];
+    }
+
     /// Runs `f` on the keyboard; a link error drops the connection.
     fn with_kb<R>(&mut self, f: impl FnOnce(&mut Keyboard<T, S>) -> Result<R, Error>) -> Result<R, Error> {
         let kb = self.kb.as_mut().ok_or(Error::NotConnected)?;
         let r = f(kb);
         if let Err(e) = &r {
             if is_link_error(e) {
-                self.kb = None;
+                self.disconnect();
             }
         }
         r
+    }
+
+    /// Call every few seconds: drops the connection when the cable is pulled,
+    /// and reconnects when the board is back. Returns a new backup's path if
+    /// reconnecting made one.
+    pub fn poll(&mut self) -> Result<Option<PathBuf>, Error> {
+        let present = match self.kb.as_mut() {
+            None => return self.connect(),
+            Some(kb) => kb.t_mut().still_present(),
+        };
+        if present {
+            Ok(None)
+        } else {
+            self.disconnect();
+            Err(Error::NotConnected)
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn transport_mut(&mut self) -> Option<&mut T> {
+        self.kb.as_mut().map(|kb| kb.t_mut())
     }
 
     pub fn set_key(&mut self, layer: u8, slot: usize, spec: &str, force: bool) -> Result<Action, Error> {

@@ -129,3 +129,31 @@ fn set_key_calls_are_serialized() {
     assert_eq!(l[3].label, "Ctrl");
     assert_eq!(l[1].label, "Esc");
 }
+
+#[test]
+fn poll_notices_unplug_and_reconnects_when_back() {
+    let mut s = connected(vec![], "poll");
+    assert!(api::poll(&mut s).connected, "still plugged in");
+    // pull the cable
+    s.transport_mut().unwrap().gone = true;
+    let st = api::poll(&mut s);
+    assert!(!st.connected);
+    assert!(st.message.unwrap().contains("USB-C cable"));
+    assert!(api::get_layer(&s, 0).is_err(), "no stale layers after unplug");
+    // still unplugged: connector has nothing to hand out
+    assert!(!api::poll(&mut s).connected);
+}
+
+#[test]
+fn poll_reconnects_when_the_board_comes_back() {
+    let dir = tmpdir("back");
+    let t1 = MockTransport { replies: connect_replies().into(), ..Default::default() };
+    let t2 = MockTransport { replies: vec![reply(0x83, &factory(0)), reply(0x83, &factory(1))].into(), ..Default::default() };
+    let mut s: S = Session::new(MockConnector(vec![t1, t2].into()), NoSleep::default, dir);
+    assert!(api::connect(&mut s).connected);
+    s.transport_mut().unwrap().gone = true;
+    assert!(!api::poll(&mut s).connected);
+    let st = api::poll(&mut s);
+    assert!(st.connected, "{:?}", st.message);
+    assert_eq!(api::get_layer(&s, 1).unwrap()[78].label, "Volume Up");
+}

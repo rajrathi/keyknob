@@ -4,6 +4,7 @@ import type { CatalogGroup, KeyDto, SlotDto, Status } from "./types";
 /** Thin typed wrappers over the Rust commands. Rejections carry the core's error text. */
 export const api = {
   connect: () => invoke<Status>("connect"),
+  poll: () => invoke<Status>("poll"),
   layout: () => invoke<KeyDto[]>("get_layout"),
   layer: (layer: number) => invoke<SlotDto[]>("get_layer", { layer }),
   factoryLayer: (layer: number) => invoke<SlotDto[]>("get_factory_layer", { layer }),
