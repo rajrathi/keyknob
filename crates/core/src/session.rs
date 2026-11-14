@@ -121,6 +121,14 @@ impl<T: FeatureTransport, S: Sleeper, C: Connector<T>> Session<T, S, C> {
         Ok(stored)
     }
 
+    pub fn read_led(&mut self) -> Result<crate::led::LedBlock, Error> {
+        self.with_kb(|kb| kb.read_led())
+    }
+
+    pub fn write_led(&mut self, b: &crate::led::LedBlock) -> Result<(), Error> {
+        self.with_kb(|kb| kb.write_led_verified(b))
+    }
+
     /// The raw macro bank (MAX_BANK bytes).
     pub fn macro_bank(&mut self) -> Result<Vec<u8>, Error> {
         self.with_kb(|kb| kb.read_long(CMD_MACRO, 0, MAX_BANK))

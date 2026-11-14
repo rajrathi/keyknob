@@ -168,3 +168,60 @@ pub fn save_macros<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
 ) -> Result<(), String> {
     s.save_macros(&macros, &remap).map_err(err)
 }
+
+#[derive(Serialize, Debug)]
+pub struct EffectDto {
+    pub id: u8,
+    pub name: &'static str,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LightingDto {
+    pub effect: u8,
+    /// Settings of the current effect (none for "Off").
+    pub settings: Option<crate::led::EffectSettings>,
+    /// `None` = never sleeps.
+    pub sleep_seconds: Option<u32>,
+    pub effects: Vec<EffectDto>,
+    pub sleep_choices: Vec<u32>,
+}
+
+#[derive(serde::Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LightingChange {
+    pub effect: u8,
+    pub settings: Option<crate::led::EffectSettings>,
+    /// `None` = never sleeps.
+    pub sleep_seconds: Option<u32>,
+}
+
+fn lighting_dto(b: &crate::led::LedBlock) -> LightingDto {
+    LightingDto {
+        effect: b.effect(),
+        settings: b.effect_settings(b.effect()),
+        sleep_seconds: b.sleep_seconds(),
+        effects: crate::led::effects().into_iter().map(|(id, name)| EffectDto { id, name }).collect(),
+        sleep_choices: crate::led::SLEEP_CHOICES.to_vec(),
+    }
+}
+
+pub fn get_lighting<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Result<LightingDto, String> {
+    s.read_led().map(|b| lighting_dto(&b)).map_err(err)
+}
+
+pub fn set_lighting<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
+    s: &mut Session<T, S, C>,
+    change: LightingChange,
+) -> Result<LightingDto, String> {
+    let mut b = s.read_led().map_err(err)?;
+    b.set_effect(change.effect).map_err(err)?;
+    if let Some(st) = change.settings {
+        if change.effect != 0 {
+            b.set_effect_settings(change.effect, st).map_err(err)?;
+        }
+    }
+    b.set_sleep_seconds(change.sleep_seconds).map_err(err)?;
+    s.write_led(&b).map_err(err)?;
+    Ok(lighting_dto(&b))
+}

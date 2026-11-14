@@ -107,6 +107,23 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
         LedBlock::parse(&self.read(CMD_LED, 0, LED_BYTES as u16)?)
     }
 
+    /// Read → write → read back for the lighting block; restores on mismatch.
+    pub fn write_led_verified(&mut self, new: &LedBlock) -> Result<(), Error> {
+        let before = self.read_led()?;
+        self.write(CMD_LED, 0, new.as_bytes())?;
+        match self.read_led() {
+            Ok(after) if after == *new => Ok(()),
+            _ => {
+                let restored = self.write(CMD_LED, 0, before.as_bytes()).is_ok()
+                    && matches!(self.read_led(), Ok(l) if l == before);
+                Err(Error::BadReply(format!(
+                    "the lighting settings didn't read back as written; {}",
+                    if restored { "the previous ones were restored" } else { "restoring the previous ones also failed" }
+                )))
+            }
+        }
+    }
+
     /// Read → write → read back. On a mismatch the previous layer is written
     /// back and `VerifyFailed` says whether that restore stuck.
     pub fn write_layer_verified(&mut self, new: &Layer) -> Result<(), Error> {

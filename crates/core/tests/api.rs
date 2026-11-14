@@ -246,3 +246,50 @@ fn deleting_a_macro_repoints_keys() {
     assert_eq!(l[3].hex, "03010100");
     assert_eq!(l[9].hex, "00000000");
 }
+
+fn led_with(effect: u8) -> Vec<u8> {
+    let mut b = led();
+    b[0x0a] = effect;
+    b[0x18] = 2;
+    b[0x3a] = 3;
+    b[0x3b] = 0x37;
+    b
+}
+
+#[test]
+fn get_lighting_reports_effect_look_and_sleep() {
+    let mut s = connected(vec![reply(0x84, &led_with(1))], "getled");
+    let l = api::get_lighting(&mut s).unwrap();
+    assert_eq!(l.effect, 1);
+    assert_eq!(l.settings.unwrap().brightness, 3);
+    assert_eq!(l.sleep_seconds, Some(60));
+    assert_eq!(l.effects.len(), 20);
+}
+
+#[test]
+fn set_lighting_is_read_modify_write_and_verified() {
+    let mut want = led_with(1);
+    want[0x0a] = 3;
+    want[0x3e] = 5;
+    want[0x3f] = (2 << 4) | 1;
+    want[0x18] = 0;
+    // read (modify), read-before (verify), read-back
+    let mut s = connected(vec![reply(0x84, &led_with(1)), reply(0x84, &led_with(1)), reply(0x84, &want)], "setled");
+    let req = api::LightingChange {
+        effect: 3,
+        settings: Some(keyknob_core::led::EffectSettings { brightness: 5, speed: 2, colour: 1 }),
+        sleep_seconds: None,
+    };
+    let got = api::set_lighting(&mut s, req).unwrap();
+    assert_eq!(got.effect, 3);
+    let w = s.transport_mut().unwrap().sent.iter().find(|p| p[1] == 0x04).cloned().expect("LED write");
+    assert_eq!(&w[8..136], &want[..]);
+}
+
+#[test]
+fn set_lighting_restores_when_read_back_differs() {
+    let mut s = connected(vec![reply(0x84, &led_with(1)), reply(0x84, &led_with(1)), reply(0x84, &led_with(1)), reply(0x84, &led_with(1))], "setledbad");
+    let req = api::LightingChange { effect: 2, settings: None, sleep_seconds: Some(60) };
+    let e = api::set_lighting(&mut s, req).unwrap_err();
+    assert!(e.contains("lighting"), "{e}");
+}
