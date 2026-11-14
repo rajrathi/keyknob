@@ -5,6 +5,7 @@ pub mod backup;
 pub mod frame;
 pub mod keyboard;
 pub mod layer;
+pub mod layout;
 pub mod led;
 pub mod report;
 pub mod transport;
