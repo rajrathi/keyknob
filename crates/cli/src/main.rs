@@ -83,10 +83,39 @@ fn run(cmd: Cmd) -> Result<(), Error> {
     match cmd {
         Cmd::Probe { out } => {
             let mut kb = open()?;
-            ensure_auto_backup(&mut kb)?;
-            let layers: Vec<_> = (0..LAYERS).map(|i| kb.read_layer(i).ok()).collect();
-            let led = kb.read_led().ok();
-            let report = format_probe(&layers, led.as_ref());
+            if let Err(e) = ensure_auto_backup(&mut kb) {
+                eprintln!("Warning: couldn't save a first backup ({e}). Nothing will be written until that works.");
+            }
+            let mut layers = vec![];
+            let mut raw = String::new();
+            for i in 0..LAYERS {
+                match kb.read_layer_raw(i) {
+                    Ok(l) => {
+                        if let Err(e) = l.check_sane() {
+                            raw.push_str(&format!("Layer {i} sanity check failed: {e}\n"));
+                        }
+                        layers.push(Some(l));
+                    }
+                    Err(e) => {
+                        let bytes = kb.read_reply_raw(0x03, i).map(|b| hex_dump(&b)).unwrap_or_else(|e| e.to_string());
+                        raw.push_str(&format!("Layer {i} unreadable ({e}); raw reply: {bytes}\n"));
+                        layers.push(None);
+                    }
+                }
+            }
+            let led = match kb.read_led() {
+                Ok(l) => Some(l),
+                Err(e) => {
+                    let bytes = kb.read_reply_raw(0x04, 0).map(|b| hex_dump(&b)).unwrap_or_else(|e| e.to_string());
+                    raw.push_str(&format!("LED block unreadable ({e}); raw reply: {bytes}\n"));
+                    None
+                }
+            };
+            let mut report = format_probe(&layers, led.as_ref());
+            if !raw.is_empty() {
+                report.push_str("\nProblems:\n");
+                report.push_str(&raw);
+            }
             print!("{report}");
             if let Some(p) = out {
                 write_file(&p, &report)?;
@@ -127,6 +156,10 @@ fn run(cmd: Cmd) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+fn hex_dump(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn hex_bytes(a: &Action) -> String {

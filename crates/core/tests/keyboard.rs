@@ -111,3 +111,21 @@ fn write_retries_three_times() {
     assert!(kb.write(0x03, 0, &[1; 512]).is_err());
     assert_eq!(kb.t().send_attempts, 6);
 }
+
+#[test]
+fn probe_reads_layer_without_sanity_check() {
+    let mut odd = base();
+    odd[0..4].copy_from_slice(&[0, 0, 0, 0x35]); // slot 0 = grave, not Esc
+    let mut kb = kb_with(vec![reply(0x83, &odd), reply(0x83, &odd)]);
+    assert!(kb.read_layer(0).is_err());
+    assert_eq!(kb.read_layer_raw(0).unwrap().get(0).to_bytes(), [0, 0, 0, 0x35]);
+}
+
+#[test]
+fn raw_reply_is_returned_undecoded_for_diagnostics() {
+    let mut kb = kb_with(vec![reply(0x84, &[9, 9])]);
+    let r = kb.read_reply_raw(0x03, 1).unwrap();
+    assert_eq!(r.len(), 520);
+    assert_eq!(&r[..2], &[0x06, 0x84]);
+    assert_eq!(&kb.t().sent[0][..3], &[0x06, 0x83, 0x01]);
+}

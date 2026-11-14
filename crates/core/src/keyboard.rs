@@ -38,12 +38,18 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
     }
 
     pub fn read(&mut self, cmd: u8, sub: u8) -> Result<Vec<u8>, Error> {
+        let buf = self.read_reply_raw(cmd, sub)?;
+        decode_reply(cmd, &buf)
+    }
+
+    /// The undecoded GetFeature reply, for diagnostics.
+    pub fn read_reply_raw(&mut self, cmd: u8, sub: u8) -> Result<Vec<u8>, Error> {
         self.t.send_feature(&encode_read_request(cmd, sub))?;
         self.s.sleep_ms(READ_WAIT_MS);
         let mut buf = [0u8; REPORT_LEN];
         buf[0] = REPORT_ID;
         let n = self.t.get_feature(&mut buf)?;
-        decode_reply(cmd, &buf[..n])
+        Ok(buf[..n].to_vec())
     }
 
     pub fn write(&mut self, cmd: u8, sub: u8, payload: &[u8]) -> Result<(), Error> {
@@ -64,7 +70,9 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
         Ok(())
     }
 
-    fn read_layer_unchecked(&mut self, layer: u8) -> Result<Layer, Error> {
+    /// Layer read with only the end-marker check (no Esc check). For probing,
+    /// never as the basis for a write.
+    pub fn read_layer_raw(&mut self, layer: u8) -> Result<Layer, Error> {
         if layer >= LAYERS {
             return Err(Error::BadLayer(format!("layer {layer} does not exist (0..{})", LAYERS - 1)));
         }
@@ -73,7 +81,7 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
     }
 
     pub fn read_layer(&mut self, layer: u8) -> Result<Layer, Error> {
-        let l = self.read_layer_unchecked(layer)?;
+        let l = self.read_layer_raw(layer)?;
         l.check_sane()?;
         Ok(l)
     }
@@ -87,11 +95,11 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
     pub fn write_layer_verified(&mut self, new: &Layer) -> Result<(), Error> {
         let before = self.read_layer(new.index)?;
         self.write(CMD_KEYMAP, new.index, new.as_bytes())?;
-        match self.read_layer_unchecked(new.index) {
+        match self.read_layer_raw(new.index) {
             Ok(after) if after == *new => Ok(()),
             _ => {
                 let restored = self.write(CMD_KEYMAP, before.index, before.as_bytes()).is_ok()
-                    && matches!(self.read_layer_unchecked(before.index), Ok(l) if l == before);
+                    && matches!(self.read_layer_raw(before.index), Ok(l) if l == before);
                 Err(Error::VerifyFailed { layer: new.index, restored })
             }
         }
