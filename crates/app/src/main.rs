@@ -9,7 +9,7 @@ use keyknob_core::transport::{HidTransport, RealSleep};
 use keyknob_knob::rules::{self as knob_rules, KnobConfig};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, State, Wry};
@@ -17,12 +17,19 @@ use tauri::{AppHandle, Manager, RunEvent, State, Wry};
 type Sess = Session<HidTransport, RealSleep, HidConnector>;
 
 /// One session; the mutex also serializes edits.
-struct AppState(Mutex<Sess>);
+struct AppState(Arc<Mutex<Sess>>);
 
-impl AppState {
-    fn lock(&self) -> MutexGuard<'_, Sess> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
+/// Runs keyboard I/O off the UI thread: Tauri runs plain (non-async) commands
+/// on the main thread, so every read/write used to freeze the window. The
+/// session mutex still keeps edits one at a time, in order.
+async fn on_board<R: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&mut Sess) -> R + Send + 'static,
+) -> Result<R, String> {
+    let s = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || f(&mut s.lock().unwrap_or_else(|e| e.into_inner())))
+        .await
+        .map_err(|e| format!("internal error: {e}"))
 }
 
 /// The knob helper: live config shared with the backend thread.
@@ -87,28 +94,28 @@ fn knob_status(knob: State<KnobState>) -> KnobStatus {
 }
 
 #[tauri::command]
-fn knob_press_state(state: State<AppState>) -> Option<&'static str> {
-    api::knob_press_state(&state.lock())
+async fn knob_press_state(state: State<'_, AppState>) -> Result<Option<&'static str>, String> {
+    on_board(&state, |s| api::knob_press_state(s)).await
 }
 
 #[tauri::command]
-fn knob_press_setup(state: State<AppState>) -> Result<SlotDto, String> {
-    api::knob_press_setup(&mut state.lock())
+async fn knob_press_setup(state: State<'_, AppState>) -> Result<SlotDto, String> {
+    on_board(&state, api::knob_press_setup).await?
 }
 
 #[tauri::command]
-fn knob_press_plain(state: State<AppState>) -> Result<SlotDto, String> {
-    api::knob_press_plain(&mut state.lock())
+async fn knob_press_plain(state: State<'_, AppState>) -> Result<SlotDto, String> {
+    on_board(&state, api::knob_press_plain).await?
 }
 
 #[tauri::command]
-fn get_macros(state: State<AppState>) -> Result<api::MacrosDto, String> {
-    api::get_macros(&mut state.lock())
+async fn get_macros(state: State<'_, AppState>) -> Result<api::MacrosDto, String> {
+    on_board(&state, api::get_macros).await?
 }
 
 #[tauri::command]
-fn save_macros(state: State<AppState>, macros: Vec<Macro>, remap: Vec<Option<usize>>) -> Result<(), String> {
-    api::save_macros(&mut state.lock(), macros, remap)
+async fn save_macros(state: State<'_, AppState>, macros: Vec<Macro>, remap: Vec<Option<usize>>) -> Result<(), String> {
+    on_board(&state, move |s| api::save_macros(s, macros, remap)).await?
 }
 
 #[tauri::command]
@@ -117,13 +124,13 @@ fn macro_from_text(name: String, text: String, delay_ms: u32) -> Macro {
 }
 
 #[tauri::command]
-fn get_lighting(state: State<AppState>) -> Result<api::LightingDto, String> {
-    api::get_lighting(&mut state.lock())
+async fn get_lighting(state: State<'_, AppState>) -> Result<api::LightingDto, String> {
+    on_board(&state, api::get_lighting).await?
 }
 
 #[tauri::command]
-fn set_lighting(state: State<AppState>, change: api::LightingChange) -> Result<api::LightingDto, String> {
-    api::set_lighting(&mut state.lock(), change)
+async fn set_lighting(state: State<'_, AppState>, change: api::LightingChange) -> Result<api::LightingDto, String> {
+    on_board(&state, move |s| api::set_lighting(s, change)).await?
 }
 
 /// Shows the window, creating it again if it was closed.
@@ -148,13 +155,13 @@ fn real_sleep() -> RealSleep {
 }
 
 #[tauri::command]
-fn connect(state: State<AppState>) -> Status {
-    api::connect(&mut state.lock())
+async fn connect(state: State<'_, AppState>) -> Result<Status, String> {
+    on_board(&state, api::connect).await
 }
 
 #[tauri::command]
-fn poll(state: State<AppState>) -> Status {
-    api::poll(&mut state.lock())
+async fn poll(state: State<'_, AppState>) -> Result<Status, String> {
+    on_board(&state, api::poll).await
 }
 
 #[tauri::command]
@@ -168,28 +175,28 @@ fn get_catalog() -> Vec<CatalogGroup> {
 }
 
 #[tauri::command]
-fn get_layer(state: State<AppState>, layer: u8) -> Result<Vec<SlotDto>, String> {
-    api::get_layer(&state.lock(), layer)
+async fn get_layer(state: State<'_, AppState>, layer: u8) -> Result<Vec<SlotDto>, String> {
+    on_board(&state, move |s| api::get_layer(s, layer)).await?
 }
 
 #[tauri::command]
-fn get_factory_layer(state: State<AppState>, layer: u8) -> Result<Vec<SlotDto>, String> {
-    api::get_factory_layer(&state.lock(), layer)
+async fn get_factory_layer(state: State<'_, AppState>, layer: u8) -> Result<Vec<SlotDto>, String> {
+    on_board(&state, move |s| api::get_factory_layer(s, layer)).await?
 }
 
 #[tauri::command]
-fn set_key(state: State<AppState>, layer: u8, slot: usize, spec: String, force: bool) -> Result<SlotDto, String> {
-    api::set_key(&mut state.lock(), layer, slot, &spec, force)
+async fn set_key(state: State<'_, AppState>, layer: u8, slot: usize, spec: String, force: bool) -> Result<SlotDto, String> {
+    on_board(&state, move |s| api::set_key(s, layer, slot, &spec, force)).await?
 }
 
 #[tauri::command]
-fn backup_to(state: State<AppState>, path: String) -> Result<(), String> {
-    api::backup_to(&mut state.lock(), &path)
+async fn backup_to(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    on_board(&state, move |s| api::backup_to(s, &path)).await?
 }
 
 #[tauri::command]
-fn restore_from(state: State<AppState>, path: String) -> Result<(), String> {
-    api::restore_from(&mut state.lock(), &path)
+async fn restore_from(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    on_board(&state, move |s| api::restore_from(s, &path)).await?
 }
 
 fn main() {
@@ -214,7 +221,7 @@ fn main() {
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState(Mutex::new(Session::new(HidConnector, real_sleep, backup_dir))))
+        .manage(AppState(Arc::new(Mutex::new(Session::new(HidConnector, real_sleep, backup_dir)))))
         .manage(knob)
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Keyknob", true, None::<&str>)?;
