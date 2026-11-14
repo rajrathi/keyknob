@@ -1,0 +1,86 @@
+//! Turns input events into "pass through" or "swallow and run an action".
+
+use crate::action::KnobAction;
+pub use crate::rules::KnobEvent;
+use crate::rules::{KnobConfig, Mods};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModKey {
+    Shift,
+    RightShift,
+    Ctrl,
+    RightCtrl,
+    Alt,
+    RightAlt,
+    Win,
+    RightWin,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InputEvent {
+    Knob(KnobEvent),
+    Mod { which: ModKey, down: bool },
+    /// Any other key on the grabbed media-key node (Play/Pause, Fn+F10 Mute…).
+    OtherConsumer,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Decision {
+    PassThrough,
+    Swallow,
+}
+
+pub trait Output {
+    fn run(&mut self, a: &KnobAction, ev: KnobEvent);
+}
+
+pub struct Runner {
+    config: KnobConfig,
+    held: [bool; 8],
+}
+
+impl Runner {
+    pub fn new(config: KnobConfig) -> Self {
+        Runner { config, held: [false; 8] }
+    }
+
+    pub fn set_config(&mut self, config: KnobConfig) {
+        self.config = config;
+    }
+
+    fn mods(&self) -> Mods {
+        let h = &self.held;
+        Mods { shift: h[0] || h[1], ctrl: h[2] || h[3], alt: h[4] || h[5], win: h[6] || h[7] }
+    }
+
+    pub fn handle(&mut self, ev: InputEvent, out: &mut dyn Output) -> Decision {
+        match ev {
+            InputEvent::Mod { which, down } => {
+                self.held[which as usize] = down;
+                Decision::PassThrough
+            }
+            InputEvent::OtherConsumer => Decision::PassThrough,
+            InputEvent::Knob(e) => {
+                let a = if self.config.enabled { self.config.resolve(self.mods(), e) } else { KnobAction::Native };
+                let native = match (&a, e) {
+                    (KnobAction::Native, _) => true,
+                    (KnobAction::Volume(1), KnobEvent::Right) | (KnobAction::Volume(-1), KnobEvent::Left) => true,
+                    _ => false,
+                };
+                match (native, e) {
+                    // The press arrives as F15, which does nothing by itself: a
+                    // "normal" press has to be emulated.
+                    (true, KnobEvent::Press) => {
+                        out.run(&KnobAction::Mute, e);
+                        Decision::Swallow
+                    }
+                    (true, _) => Decision::PassThrough,
+                    (false, _) => {
+                        out.run(&a, e);
+                        Decision::Swallow
+                    }
+                }
+            }
+        }
+    }
+}
