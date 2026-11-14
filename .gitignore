@@ -5,3 +5,4 @@ phase0-*.txt
 node_modules/
 ui/dist/
 /crates/app/gen/
+NOTES-FOR-YOU.md
