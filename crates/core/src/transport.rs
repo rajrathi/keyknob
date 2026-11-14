@@ -62,6 +62,7 @@ pub struct HidTransport {
     // Kept alive for as long as the device is open: on the C backends
     // (macOS/Windows) dropping the API context calls hid_exit(). Also used
     // to re-enumerate for `still_present`.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     api: hidapi::HidApi,
     path: String,
 }
@@ -93,6 +94,22 @@ impl FeatureTransport for HidTransport {
         self.dev.get_feature_report(buf).map_err(|e| Error::Hid(e.to_string()))
     }
     fn still_present(&mut self) -> bool {
+        // Linux: the hidraw node vanishes on unplug; checking it is far cheaper
+        // than re-enumerating every HID device every 2 s.
+        #[cfg(target_os = "linux")]
+        {
+            std::path::Path::new(&self.path).exists()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            self.refresh_and_find()
+        }
+    }
+}
+
+impl HidTransport {
+    #[cfg(not(target_os = "linux"))]
+    fn refresh_and_find(&mut self) -> bool {
         if self.api.refresh_devices().is_err() {
             return false;
         }
