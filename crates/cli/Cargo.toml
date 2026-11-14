@@ -10,3 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 keyknob-core = { path = "../core" }
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+humantime = "2"
