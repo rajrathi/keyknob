@@ -116,6 +116,16 @@ fn macro_from_text(name: String, text: String, delay_ms: u32) -> Macro {
     Macro::from_text(&name, &text, delay_ms)
 }
 
+#[tauri::command]
+fn get_lighting(state: State<AppState>) -> Result<api::LightingDto, String> {
+    api::get_lighting(&mut state.lock())
+}
+
+#[tauri::command]
+fn set_lighting(state: State<AppState>, change: api::LightingChange) -> Result<api::LightingDto, String> {
+    api::set_lighting(&mut state.lock(), change)
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -239,7 +249,9 @@ fn main() {
             knob_press_plain,
             get_macros,
             save_macros,
-            macro_from_text
+            macro_from_text,
+            get_lighting,
+            set_lighting
         ])
         .run(tauri::generate_context!())
         .expect("error while running Keyknob");

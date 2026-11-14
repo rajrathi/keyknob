@@ -94,3 +94,11 @@ button.primary { background: var(--accent); color: var(--accent-fg); border-colo
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .field input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); min-height: 36px; }
 button.danger { border-color: var(--danger); color: var(--danger); }
+
+.grid-form { display: grid; grid-template-columns: 160px 1fr; gap: 12px 16px; align-items: center; max-width: 620px; }
+.grid-form label { font-size: 13px; color: var(--muted); }
+.grid-form select, .grid-form input[type="range"] { font: inherit; width: 100%; min-height: 36px; accent-color: var(--accent); }
+.grid-form select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.swatch { width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%; border: 2px solid var(--border); }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--ring); outline-offset: 2px; }

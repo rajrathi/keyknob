@@ -11,7 +11,7 @@ fn main() {
     let before = parse_bank(&s.macro_bank().expect("read"));
     println!("before: {} macros", before.len());
     let m = Macro::from_text("keyknob test", "hi", 10);
-    s.save_macros(&[m.clone()], &[]).expect("save (verified read-back)");
+    s.save_macros(std::slice::from_ref(&m), &[]).expect("save (verified read-back)");
     let back = parse_bank(&s.macro_bank().expect("read"));
     println!("after save: {:?}", back.iter().map(|m| (&m.name, m.steps.len())).collect::<Vec<_>>());
     assert_eq!(back, vec![m]);

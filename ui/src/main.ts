@@ -2,6 +2,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, NEEDS_FORCE } from "./api";
 import { renderBoard, type BoardState } from "./keyboard";
 import { renderKnob } from "./knob";
+import { renderLighting } from "./lighting";
 import { macroCatalog, renderMacros } from "./macros";
 import { invoke } from "@tauri-apps/api/core";
 import type { Macro } from "./lib/recorder";
@@ -198,9 +199,14 @@ async function init() {
       selected = null;
       $("panel").hidden = true;
       const which = tab.dataset.layer;
-      $("key-view").hidden = which === "knob" || which === "macros";
+      $("key-view").hidden = which === "knob" || which === "macros" || which === "lighting";
       $("knob-view").hidden = which !== "knob";
       $("macros-view").hidden = which !== "macros";
+      $("lighting-view").hidden = which !== "lighting";
+      if (which === "lighting") {
+        renderLighting($("lighting-view"));
+        return;
+      }
       if (which === "knob") {
         renderKnob($("knob-view")).catch((e) => setStatus(false, errorText(e)));
         return;
