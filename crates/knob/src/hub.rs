@@ -48,7 +48,11 @@ pub enum Role {
 }
 
 pub fn role(d: &DevInfo) -> Role {
-    if !KNOWN_IDS.contains(&(d.vendor, d.product)) || d.name.starts_with("Keyknob") {
+    role_for(d, &KNOWN_IDS)
+}
+
+pub fn role_for(d: &DevInfo, ids: &[(u16, u16)]) -> Role {
+    if !ids.contains(&(d.vendor, d.product)) || d.name.starts_with("Keyknob") {
         return Role::Ignore;
     }
     let has = |k: u16| d.keys.contains(&k);
@@ -63,9 +67,13 @@ pub fn role(d: &DevInfo) -> Role {
 
 /// Devices in `scan` that aren't attached yet and are worth attaching.
 pub fn plan_attach(scan: &[DevInfo], attached: &HashSet<String>) -> Vec<(DevInfo, Role)> {
+    plan_attach_for(scan, attached, &KNOWN_IDS)
+}
+
+pub fn plan_attach_for(scan: &[DevInfo], attached: &HashSet<String>, ids: &[(u16, u16)]) -> Vec<(DevInfo, Role)> {
     scan.iter()
         .filter(|d| !attached.contains(&d.path))
-        .map(|d| (d.clone(), role(d)))
+        .map(|d| (d.clone(), role_for(d, ids)))
         .filter(|(_, r)| *r != Role::Ignore)
         .collect()
 }

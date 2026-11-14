@@ -62,11 +62,12 @@ impl Runner {
             InputEvent::OtherConsumer => Decision::PassThrough,
             InputEvent::Knob(e) => {
                 let a = if self.config.enabled { self.config.resolve(self.mods(), e) } else { KnobAction::Native };
-                let native = match (&a, e) {
-                    (KnobAction::Native, _) => true,
-                    (KnobAction::Volume(1), KnobEvent::Right) | (KnobAction::Volume(-1), KnobEvent::Left) => true,
-                    _ => false,
-                };
+                let native = matches!(
+                    (&a, e),
+                    (KnobAction::Native, _)
+                        | (KnobAction::Volume(1), KnobEvent::Right)
+                        | (KnobAction::Volume(-1), KnobEvent::Left)
+                );
                 match (native, e) {
                     // The press arrives as F15, which does nothing by itself: a
                     // "normal" press has to be emulated.
