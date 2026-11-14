@@ -4,6 +4,7 @@ pub mod action;
 pub mod frame;
 pub mod layer;
 pub mod led;
+pub mod transport;
 
 /// Every error Keyknob's core can return. Display texts are user-facing.
 #[derive(Debug, thiserror::Error)]

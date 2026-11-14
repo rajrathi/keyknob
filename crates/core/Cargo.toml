@@ -7,3 +7,10 @@ license.workspace = true
 [dependencies]
 thiserror = "2"
 hex = "0.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# pure-Rust udev: no libudev-dev needed to build
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+hidapi = "2.6"
