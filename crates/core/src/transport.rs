@@ -55,6 +55,9 @@ pub fn map_open_error(msg: &str) -> Error {
 
 pub struct HidTransport {
     dev: hidapi::HidDevice,
+    // Kept alive for as long as the device is open: on the C backends
+    // (macOS/Windows) dropping the API context calls hid_exit().
+    _api: hidapi::HidApi,
 }
 
 impl HidTransport {
@@ -72,7 +75,7 @@ impl HidTransport {
         let path = select_device(&cands)?;
         let cpath = std::ffi::CString::new(path).map_err(|e| Error::Hid(e.to_string()))?;
         let dev = api.open_path(&cpath).map_err(|e| map_open_error(&e.to_string()))?;
-        Ok(HidTransport { dev })
+        Ok(HidTransport { dev, _api: api })
     }
 }
 

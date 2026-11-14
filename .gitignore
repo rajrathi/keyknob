@@ -4,3 +4,4 @@
 phase0-*.txt
 node_modules/
 ui/dist/
+/crates/app/gen/

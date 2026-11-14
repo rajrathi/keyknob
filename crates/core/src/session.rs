@@ -108,9 +108,13 @@ impl<T: FeatureTransport, S: Sleeper, C: Connector<T>> Session<T, S, C> {
         Ok(())
     }
 
-    /// What `slot` held in the first automatic backup (the board as Keyknob first found it).
+    /// The layer as stored in the first automatic backup (the board as Keyknob first found it).
+    pub fn factory_layer(&self, layer: u8) -> Option<Layer> {
+        Backup::load(&first_auto_backup(&self.backup_dir)?).ok()?.layer(layer)
+    }
+
+    /// What `slot` held in the first automatic backup.
     pub fn factory_slot(&self, layer: u8, slot: usize) -> Option<Action> {
-        let b = Backup::load(&first_auto_backup(&self.backup_dir)?).ok()?;
-        Some(b.layer(layer)?.get(slot))
+        Some(self.factory_layer(layer)?.get(slot))
     }
 }

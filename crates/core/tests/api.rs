@@ -1,0 +1,131 @@
+#[path = "support/mock.rs"]
+mod mock;
+
+use keyknob_core::api;
+use keyknob_core::session::{Connector, Session};
+use keyknob_core::Error;
+use mock::{MockTransport, NoSleep};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+fn factory(i: u8) -> Vec<u8> {
+    let h = if i == 0 { include_str!("fixtures/f75pro-layer0.hex") } else { include_str!("fixtures/f75pro-layer1.hex") };
+    hex::decode(h.trim()).unwrap()
+}
+fn reply(cmd: u8, p: &[u8]) -> Vec<u8> {
+    let mut r = vec![0u8; 520];
+    r[0] = 6;
+    r[1] = cmd;
+    r[6..8].copy_from_slice(&(p.len() as u16).to_le_bytes());
+    r[8..8 + p.len()].copy_from_slice(p);
+    r
+}
+fn empty_layer() -> Vec<u8> {
+    let mut b = vec![0u8; 512];
+    b[508..].copy_from_slice(&[0, 0, 0x5a, 0xa5]);
+    b
+}
+fn led() -> Vec<u8> {
+    let mut b = vec![0u8; 128];
+    b[126] = 0x5a;
+    b[127] = 0xa5;
+    b
+}
+fn connect_replies() -> Vec<Vec<u8>> {
+    vec![
+        reply(0x83, &factory(0)), reply(0x83, &factory(1)),
+        reply(0x83, &factory(0)), reply(0x83, &factory(1)), reply(0x83, &empty_layer()), reply(0x83, &empty_layer()),
+        reply(0x84, &led()),
+    ]
+}
+struct MockConnector(VecDeque<MockTransport>);
+impl Connector<MockTransport> for MockConnector {
+    fn connect(&mut self) -> Result<MockTransport, Error> {
+        self.0.pop_front().ok_or(Error::NotConnected)
+    }
+}
+fn tmpdir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("keyknob-api-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+type S = Session<MockTransport, NoSleep, MockConnector>;
+fn connected(extra: Vec<Vec<u8>>, name: &str) -> S {
+    let mut r = connect_replies();
+    r.extend(extra);
+    let t = MockTransport { replies: r.into(), ..Default::default() };
+    let mut s = Session::new(MockConnector(vec![t].into()), NoSleep::default, tmpdir(name));
+    assert!(api::connect(&mut s).connected);
+    s
+}
+
+#[test]
+fn connect_reports_errors_as_status() {
+    let mut s: S = Session::new(MockConnector(VecDeque::new()), NoSleep::default, tmpdir("nc"));
+    let st = api::connect(&mut s);
+    assert!(!st.connected);
+    assert!(st.message.unwrap().contains("USB-C cable"));
+    let json = serde_json::to_string(&api::connect(&mut s)).unwrap();
+    assert!(json.contains("\"backupPath\""), "{json}");
+}
+
+#[test]
+fn get_layer_returns_127_slots_with_labels() {
+    let s = connected(vec![], "layer");
+    let l = api::get_layer(&s, 1).unwrap();
+    assert_eq!(l.len(), 127);
+    assert_eq!(l[78].hex, "020000e9");
+    assert_eq!(l[78].label, "Volume Up");
+    assert!(api::get_layer(&s, 2).is_err());
+    let f = api::get_factory_layer(&s, 0).unwrap();
+    assert_eq!(f[0].label, "Esc");
+}
+
+#[test]
+fn layout_dto_has_the_knob() {
+    let k = api::get_layout();
+    assert_eq!(k.len(), 81);
+    assert!(k.iter().any(|k| k.slot == 84 && k.label == "Knob"));
+    let json = serde_json::to_string(&k[0]).unwrap();
+    assert_eq!(json, r#"{"slot":0,"label":"Esc","x":0.0,"y":0.0,"w":1.0}"#);
+}
+
+#[test]
+fn set_key_maps_last_fn_to_needs_force() {
+    let mut s = connected(vec![reply(0x83, &factory(0))], "force");
+    let e = api::set_key(&mut s, 0, 53, "disabled", false).unwrap_err();
+    assert!(e.starts_with(api::NEEDS_FORCE), "{e}");
+    assert!(e.contains("Fn"));
+}
+
+#[test]
+fn set_key_calls_are_serialized() {
+    let mut caps_ctrl = factory(0);
+    caps_ctrl[12..16].copy_from_slice(&[0, 1, 0, 0]);
+    let mut both = caps_ctrl.clone();
+    both[4..8].copy_from_slice(&[0, 0, 0, 0x29]); // slot 1 (`) -> Esc
+    let s = connected(
+        vec![
+            reply(0x83, &factory(0)), reply(0x83, &factory(0)), reply(0x83, &caps_ctrl),
+            reply(0x83, &caps_ctrl), reply(0x83, &caps_ctrl), reply(0x83, &both),
+        ],
+        "serial",
+    );
+    let shared = Arc::new(Mutex::new(s));
+    let a = {
+        let sh = shared.clone();
+        std::thread::spawn(move || api::set_key(&mut sh.lock().unwrap(), 0, 3, "key:ctrl", false))
+    };
+    a.join().unwrap().unwrap();
+    let b = {
+        let sh = shared.clone();
+        std::thread::spawn(move || api::set_key(&mut sh.lock().unwrap(), 0, 1, "key:esc", false))
+    };
+    b.join().unwrap().unwrap();
+    let s = shared.lock().unwrap();
+    let l = api::get_layer(&s, 0).unwrap();
+    assert_eq!(l[3].label, "Ctrl");
+    assert_eq!(l[1].label, "Esc");
+}
