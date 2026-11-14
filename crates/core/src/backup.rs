@@ -78,3 +78,35 @@ impl Backup {
         Ok(())
     }
 }
+
+fn is_auto_backup(name: &str) -> bool {
+    name.starts_with("backup-") && name.ends_with(".keyknob.json")
+}
+
+/// Saves `<dir>/backup-<time>.keyknob.json` unless `dir` already holds one.
+/// Returns the path when it wrote a new backup.
+pub fn ensure_auto_backup<T: FeatureTransport, S: Sleeper>(
+    kb: &mut Keyboard<T, S>,
+    dir: &Path,
+) -> Result<Option<std::path::PathBuf>, Error> {
+    if first_auto_backup(dir).is_some() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| Error::Io(format!("{}: {e}", dir.display())))?;
+    let stamp = humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string().replace(':', "-");
+    let path = dir.join(format!("backup-{stamp}.keyknob.json"));
+    Backup::take(kb)?.save(&path)?;
+    Ok(Some(path))
+}
+
+/// The oldest automatic backup in `dir` (names sort by time).
+pub fn first_auto_backup(dir: &Path) -> Option<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| is_auto_backup(&e.file_name().to_string_lossy()))
+        .map(|e| e.path())
+        .collect();
+    v.sort();
+    v.into_iter().next()
+}
