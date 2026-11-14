@@ -136,24 +136,33 @@ helper running; "Quit" in the tray stops everything.
 
 ### The knob, in detail
 
-1. **Phase 0 finds where the knob lives.** The official driver's key list has
-   no knob entry, so its matrix slots are unknown. We read the base and Fn
-   layers from the owner's board and look for the consumer codes the knob
-   sends (Volume Up `02 00 00 e9`, Volume Down `02 00 00 ea`, Mute
-   `02 00 00 e2`), then confirm by rewriting one and turning the knob.
-2. **If the knob slots are writable (expected):** the app writes
-   **F13 / F14 / F15** (turn left / turn right / press) into them. These keys
-   do nothing on any OS by default, so the helper can hear them without
-   having to block anything. Holding a modifier while turning arrives as
-   e.g. Shift+F14, which gives modifier layers for free.
-3. **If they are not writable (fallback):** the knob keeps sending volume
-   keys, and the helper intercepts and swallows them (hook on Windows, event
-   tap on macOS, evdev grab + uinput re-emit on Linux). Harder, and it can't
-   tell the knob from a separate media key; only built if step 1 fails.
-4. **Helper off = safe:** a "Plain volume knob" button writes the volume
-   codes back so the knob works anywhere without the helper. The helper also
-   watches for the firmware's long-press backlight mode (LED block 0x1a) and
-   can turn it off, as an option.
+Phase 0 (see `2026-11-14-phase0-findings.md`) found:
+
+- **Press** = layer 0 slot 84 (`07 00 00 1d` by default, sends Mute).
+  Rewritable: set to F15, the press sends F15 and the turns are unaffected.
+- **Turns** are hard-wired in firmware to Volume Down / Volume Up. No slot.
+
+So the knob works like this:
+
+1. The app writes **F15** into slot 84. The helper hears F15 without having
+   to block anything.
+2. The helper **intercepts Volume Up/Down** for the turns: when the active
+   rule maps a turn to something other than volume, it swallows the event
+   and runs the action; when the rule is "volume", it lets the original event
+   through, so the OS shows its own volume pop-up.
+   - Linux: grab only this keyboard's consumer-control evdev node
+     (`EVIOCGRAB`) and re-emit the other media keys through uinput.
+   - Windows: low-level keyboard hook swallowing `VK_VOLUME_UP/DOWN` (shown
+     to work by the sister project). It can't tell which keyboard sent them.
+   - macOS: event tap on system-defined media key events. Same limitation.
+   - Fn+F11/F12 send the same codes as the turns. Plan 3 decides between
+     remapping them on the board (F21-F23, re-emitted as real volume by the
+     helper) and treating them as knob turns.
+3. **Helper off = safe:** the turns still change the volume. A "Plain knob"
+   button writes `07 00 00 1d` back into slot 84 so the press mutes again.
+   The helper watches for the firmware's long-press backlight mode (LED block
+   `0x1a`, plus the vendor input report `06 0a 07 00 10…`) and can turn it
+   off, as an option.
 
 Knob config is a list of rules, evaluated top to bottom:
 
@@ -189,9 +198,9 @@ So Command and Option sit in swapped positions compared with an Apple
 keyboard.
 
 - **Command/Option swap**, offered two ways:
-  1. A key assigned to the firmware's OS-mode switch (`07 .. .. 1a` = macOS).
-     What the firmware's Mac mode actually changes (Win/Alt swap? media-first
-     top row?) is unknown and is checked in Phase 0.
+  1. The firmware's own Mac mode, **Fn+E** (Fn+W back). Phase 0 confirmed
+     it swaps Win/Alt at runtime without touching the stored keymap, so the
+     row reads Control, Option, Command. This is the default answer.
   2. A one-click "Mac layout" preset in the keymap editor: Win slot → Option,
      Alt slot → Command, plus an optional Caps Lock → Control. Stored on the
      board. Phase 0 also records how the board encodes a bare modifier key
@@ -245,7 +254,7 @@ keyboard.
    the LED block and the macro buffer; confirm the protocol facts on this
    exact board; find the knob slots. Gate for everything else.
 1. **Core + keymap UI:** transport, protocol, safety, backup, keymap editor.
-2. **Knob helper:** F13–F15 mapping, listener + actions on Linux first (the
+2. **Knob helper:** F15 press + volume-key interception, listener + actions on Linux first (the
    owner's machine), then Windows and macOS; per-app rules.
 3. **Macros.**
 4. **Lighting, sleep, profiles, battery.**
@@ -275,8 +284,8 @@ keyboard.
 ## Calls made by Claude (owner to check)
 
 - App name "Keyknob" and location `~/keyknob`.
-- Knob uses F13/F14/F15 with a "plain volume" escape hatch, rather than
-  intercepting volume keys.
+- Knob press via F15 in slot 84; knob turns by intercepting the volume keys
+  (Phase 0 showed the turns can't be remapped on the board).
 - Config writes over USB-C only; 2.4G/BT treated as read-only.
 - Linux first for the helper, since that's the owner's machine.
 - Tap-hold/combos left out of v1.
