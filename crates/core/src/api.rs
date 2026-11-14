@@ -144,3 +144,27 @@ pub fn knob_press_setup<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mu
 pub fn knob_press_plain<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Result<SlotDto, String> {
     set_key(s, 0, crate::layout::KNOB_SLOT, KNOB_PLAIN_SPEC, false)
 }
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MacrosDto {
+    pub macros: Vec<crate::macros::Macro>,
+    pub bytes_used: usize,
+    pub capacity: usize,
+}
+
+pub fn get_macros<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Result<MacrosDto, String> {
+    let bank = s.macro_bank().map_err(err)?;
+    let macros = crate::macros::parse_bank(&bank);
+    let bytes_used = if macros.is_empty() { 0 } else { macros.len() * 4 + macros.iter().map(|m| m.byte_len()).sum::<usize>() };
+    Ok(MacrosDto { macros, bytes_used, capacity: crate::macros::MAX_BANK })
+}
+
+/// `remap[old_index]` = new index, or `None` when that macro was deleted.
+pub fn save_macros<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
+    s: &mut Session<T, S, C>,
+    macros: Vec<crate::macros::Macro>,
+    remap: Vec<Option<usize>>,
+) -> Result<(), String> {
+    s.save_macros(&macros, &remap).map_err(err)
+}

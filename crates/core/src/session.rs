@@ -4,6 +4,8 @@
 use crate::action::Action;
 use crate::backup::{ensure_auto_backup, first_auto_backup, Backup};
 use crate::keyboard::Keyboard;
+use crate::macros::{encode_bank, Macro, MAX_BANK};
+use crate::layer::SLOTS;
 use crate::layer::Layer;
 use crate::transport::{FeatureTransport, HidTransport, Sleeper};
 use crate::Error;
@@ -20,6 +22,8 @@ impl Connector<HidTransport> for HidConnector {
         HidTransport::open()
     }
 }
+
+const CMD_MACRO: u8 = 0x05;
 
 /// Layers the UI shows: 0 = Base, 1 = Fn.
 pub const UI_LAYERS: u8 = 2;
@@ -115,6 +119,57 @@ impl<T: FeatureTransport, S: Sleeper, C: Connector<T>> Session<T, S, C> {
         let stored = l.get(slot);
         self.layers[layer as usize] = Some(l);
         Ok(stored)
+    }
+
+    /// The raw macro bank (MAX_BANK bytes).
+    pub fn macro_bank(&mut self) -> Result<Vec<u8>, Error> {
+        self.with_kb(|kb| kb.read_long(CMD_MACRO, 0, MAX_BANK))
+    }
+
+    /// Re-points keys on the Base/Fn layers at moved macros (`remap[old] =
+    /// Some(new)`, `None` = deleted → key disabled), then writes the bank and
+    /// reads it back. Keys go first, like the vendor driver.
+    pub fn save_macros(&mut self, macros: &[Macro], remap: &[Option<usize>]) -> Result<(), Error> {
+        let bank = encode_bank(macros)?;
+        if !remap.is_empty() {
+            for layer in 0..UI_LAYERS {
+                self.remap_macro_keys(layer, remap)?;
+            }
+        }
+        self.with_kb(|kb| {
+            kb.write(CMD_MACRO, 0, &bank)?;
+            if kb.read_long(CMD_MACRO, 0, bank.len())? != bank {
+                return Err(Error::BadReply("the macros didn't read back as written; try saving again".into()));
+            }
+            Ok(())
+        })
+    }
+
+    fn remap_macro_keys(&mut self, layer: u8, remap: &[Option<usize>]) -> Result<(), Error> {
+        let l = self.with_kb(|kb| {
+            let mut l = kb.read_layer(layer)?;
+            let mut changed = false;
+            for slot in 0..SLOTS - 1 {
+                if let Action::Macro { mode, count, index } = l.get(slot) {
+                    if let Some(target) = remap.get(index as usize) {
+                        let new = match target {
+                            Some(n) => Action::Macro { mode, count, index: *n as u8 },
+                            None => Action::Disabled,
+                        };
+                        if new != l.get(slot) {
+                            l.set(slot, new, true)?;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if changed {
+                kb.write_layer_verified(&l)?;
+            }
+            Ok(l)
+        })?;
+        self.layers[layer as usize] = Some(l);
+        Ok(())
     }
 
     pub fn backup_to(&mut self, path: &Path) -> Result<(), Error> {

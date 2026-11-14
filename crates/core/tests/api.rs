@@ -181,3 +181,68 @@ fn knob_press_state_unknown_when_disconnected() {
     let s: S = Session::new(MockConnector(VecDeque::new()), NoSleep::default, tmpdir("kps"));
     assert_eq!(api::knob_press_state(&s), None);
 }
+
+fn bank_replies(bank: &[u8]) -> Vec<Vec<u8>> {
+    // read_long of `bank.len()` bytes, ≤512 per packet
+    bank.chunks(512).map(|c| reply(0x85, c)).collect()
+}
+
+#[test]
+fn get_macros_reads_the_bank() {
+    use keyknob_core::macros::{encode_bank, Macro, MAX_BANK};
+    let mut bank = encode_bank(&[Macro::from_text("hi", "hi", 10)]).unwrap();
+    bank.resize(MAX_BANK, 0);
+    let mut s = connected(bank_replies(&bank), "getmacros");
+    let m = api::get_macros(&mut s).unwrap();
+    assert_eq!(m.macros.len(), 1);
+    assert_eq!(m.macros[0].name, "hi");
+    assert_eq!(m.capacity, MAX_BANK);
+    assert_eq!(m.bytes_used, 4 + 1 + 4 + 4 * 4);
+}
+
+#[test]
+fn save_macros_writes_then_verifies() {
+    use keyknob_core::macros::{encode_bank, Macro};
+    let ms = vec![Macro::from_text("a", "a", 5)];
+    let bank = encode_bank(&ms).unwrap();
+    let mut s = connected(bank_replies(&bank), "savemacros");
+    api::save_macros(&mut s, ms, vec![]).unwrap();
+    let t = s.transport_mut().unwrap();
+    let w = t.sent.iter().find(|p| p[1] == 0x05).expect("a macro write");
+    assert_eq!(u16::from_le_bytes([w[6], w[7]]) as usize, bank.len());
+    assert_eq!(&w[8..8 + bank.len()], &bank[..]);
+}
+
+#[test]
+fn save_macros_fails_when_read_back_differs() {
+    use keyknob_core::macros::Macro;
+    let mut s = connected(bank_replies(&[0u8; 21]), "savemacrosbad");
+    let e = api::save_macros(&mut s, vec![Macro::from_text("a", "a", 5)], vec![]).unwrap_err();
+    assert!(e.contains("macro"), "{e}");
+}
+
+#[test]
+fn deleting_a_macro_repoints_keys() {
+    use keyknob_core::macros::{encode_bank, Macro};
+    // Base layer: slot 3 → macro index 1, slot 9 → macro index 0
+    let mut l0 = factory(0);
+    l0[12..16].copy_from_slice(&[3, 1, 1, 1]);
+    l0[36..40].copy_from_slice(&[3, 2, 1, 0]);
+    let mut after = l0.clone();
+    after[12..16].copy_from_slice(&[3, 1, 1, 0]); // index 1 → 0
+    after[36..40].copy_from_slice(&[0, 0, 0, 0]); // deleted → Disabled
+    let kept = vec![Macro::from_text("b", "b", 5)];
+    let bank = encode_bank(&kept).unwrap();
+    let mut extra = vec![
+        // layer 0: read for edit, read-before (verify), read-back
+        reply(0x83, &l0), reply(0x83, &l0), reply(0x83, &after),
+        // layer 1: read for edit (no macro keys → no write)
+        reply(0x83, &factory(1)),
+    ];
+    extra.extend(bank_replies(&bank));
+    let mut s = connected(extra, "remap");
+    api::save_macros(&mut s, kept, vec![None, Some(0)]).unwrap();
+    let l = api::get_layer(&s, 0).unwrap();
+    assert_eq!(l[3].hex, "03010100");
+    assert_eq!(l[9].hex, "00000000");
+}
