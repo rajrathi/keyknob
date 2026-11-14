@@ -184,6 +184,13 @@ fn restore_from(state: State<AppState>, path: String) -> Result<(), String> {
 }
 
 fn main() {
+    // WebKitGTK's DMA-BUF renderer crashes on NVIDIA + Wayland when the
+    // display setup changes (screens sleeping/waking): "Error 71 (Protocol
+    // error) dispatching to Wayland display". Must run before any thread starts.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     let backup_dir = dirs::data_dir().unwrap_or_else(|| ".".into()).join("keyknob");
     let knob_path = dirs::config_dir().unwrap_or_else(|| ".".into()).join("keyknob").join("knob.json");
     let (knob_config, warning) = knob_rules::load(&knob_path);
