@@ -161,3 +161,16 @@ impl KnobAction {
         }
     }
 }
+
+impl serde::Serialize for KnobAction {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_spec())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for KnobAction {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        KnobAction::parse(&s).map_err(serde::de::Error::custom)
+    }
+}
