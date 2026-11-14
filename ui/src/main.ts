@@ -1,6 +1,7 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, NEEDS_FORCE } from "./api";
 import { renderBoard, type BoardState } from "./keyboard";
+import { renderKnob } from "./knob";
 import { renderPicker } from "./picker";
 import type { CatalogGroup, KeyDto, SlotDto, Status } from "./types";
 
@@ -178,10 +179,17 @@ async function init() {
 
   for (const tab of document.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
     tab.addEventListener("click", () => {
-      layer = Number(tab.dataset.layer);
       for (const t of document.querySelectorAll('[role="tab"]')) t.setAttribute("aria-selected", String(t === tab));
       selected = null;
       $("panel").hidden = true;
+      const knob = tab.dataset.layer === "knob";
+      $("key-view").hidden = knob;
+      $("knob-view").hidden = !knob;
+      if (knob) {
+        renderKnob($("knob-view")).catch((e) => setStatus(false, errorText(e)));
+        return;
+      }
+      layer = Number(tab.dataset.layer);
       redraw();
     });
   }

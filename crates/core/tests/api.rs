@@ -157,3 +157,27 @@ fn poll_reconnects_when_the_board_comes_back() {
     assert!(st.connected, "{:?}", st.message);
     assert_eq!(api::get_layer(&s, 1).unwrap()[78].label, "Volume Up");
 }
+
+#[test]
+fn knob_press_setup_and_plain() {
+    let mut f15 = factory(0);
+    f15[336..340].copy_from_slice(&[0, 0, 0, 0x6a]);
+    let mut s = connected(
+        vec![
+            reply(0x83, &factory(0)), reply(0x83, &factory(0)), reply(0x83, &f15),
+            reply(0x83, &f15), reply(0x83, &f15), reply(0x83, &factory(0)),
+        ],
+        "knobpress",
+    );
+    assert_eq!(api::knob_press_state(&s), Some("plain"));
+    assert_eq!(api::knob_press_setup(&mut s).unwrap().hex, "0000006a");
+    assert_eq!(api::knob_press_state(&s), Some("f15"));
+    assert_eq!(api::knob_press_plain(&mut s).unwrap().hex, "0700001d");
+    assert_eq!(api::knob_press_state(&s), Some("plain"));
+}
+
+#[test]
+fn knob_press_state_unknown_when_disconnected() {
+    let s: S = Session::new(MockConnector(VecDeque::new()), NoSleep::default, tmpdir("kps"));
+    assert_eq!(api::knob_press_state(&s), None);
+}

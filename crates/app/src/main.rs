@@ -5,8 +5,13 @@ use keyknob_core::api::{self, KeyDto, SlotDto, Status};
 use keyknob_core::catalog::CatalogGroup;
 use keyknob_core::session::{HidConnector, Session};
 use keyknob_core::transport::{HidTransport, RealSleep};
-use std::sync::{Mutex, MutexGuard};
-use tauri::State;
+use keyknob_knob::rules::{self as knob_rules, KnobConfig};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
 
 type Sess = Session<HidTransport, RealSleep, HidConnector>;
 
@@ -16,6 +21,90 @@ struct AppState(Mutex<Sess>);
 impl AppState {
     fn lock(&self) -> MutexGuard<'_, Sess> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The knob helper: live config shared with the backend thread.
+struct KnobState {
+    config: Arc<RwLock<KnobConfig>>,
+    path: PathBuf,
+    warning: Mutex<Option<String>>,
+    #[cfg(target_os = "linux")]
+    backend: keyknob_knob::linux::BackendHandle,
+}
+
+/// The tray's "Knob actions" check item, kept in sync with the config.
+struct TrayToggle(CheckMenuItem<Wry>);
+
+#[derive(Serialize)]
+struct KnobConfigDto {
+    config: KnobConfig,
+    warning: Option<String>,
+}
+
+#[derive(Serialize)]
+struct KnobStatus {
+    attached: Vec<String>,
+    error: Option<String>,
+}
+
+fn save_knob(app: &AppHandle, knob: &KnobState, config: KnobConfig) -> Result<(), String> {
+    config.save(&knob.path)?;
+    if let Some(t) = app.try_state::<TrayToggle>() {
+        let _ = t.0.set_checked(config.enabled);
+    }
+    *knob.config.write().map_err(|e| e.to_string())? = config;
+    *knob.warning.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn knob_get_config(knob: State<KnobState>) -> KnobConfigDto {
+    KnobConfigDto {
+        config: knob.config.read().map(|c| c.clone()).unwrap_or_default(),
+        warning: knob.warning.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+    }
+}
+
+#[tauri::command]
+fn knob_set_config(app: AppHandle, knob: State<KnobState>, config: KnobConfig) -> Result<(), String> {
+    save_knob(&app, &knob, config)
+}
+
+#[tauri::command]
+fn knob_status(knob: State<KnobState>) -> KnobStatus {
+    #[cfg(target_os = "linux")]
+    {
+        let s = knob.backend.status();
+        KnobStatus { attached: s.attached, error: s.error }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = knob;
+        KnobStatus { attached: vec![], error: Some("Knob actions aren't available on this operating system yet.".into()) }
+    }
+}
+
+#[tauri::command]
+fn knob_press_state(state: State<AppState>) -> Option<&'static str> {
+    api::knob_press_state(&state.lock())
+}
+
+#[tauri::command]
+fn knob_press_setup(state: State<AppState>) -> Result<SlotDto, String> {
+    api::knob_press_setup(&mut state.lock())
+}
+
+#[tauri::command]
+fn knob_press_plain(state: State<AppState>) -> Result<SlotDto, String> {
+    api::knob_press_plain(&mut state.lock())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
     }
 }
 
@@ -70,9 +159,52 @@ fn restore_from(state: State<AppState>, path: String) -> Result<(), String> {
 
 fn main() {
     let backup_dir = dirs::data_dir().unwrap_or_else(|| ".".into()).join("keyknob");
+    let knob_path = dirs::config_dir().unwrap_or_else(|| ".".into()).join("keyknob").join("knob.json");
+    let (knob_config, warning) = knob_rules::load(&knob_path);
+    let enabled = knob_config.enabled;
+    let config = Arc::new(RwLock::new(knob_config));
+    let knob = KnobState {
+        #[cfg(target_os = "linux")]
+        backend: keyknob_knob::linux::spawn(config.clone()),
+        config,
+        path: knob_path,
+        warning: Mutex::new(warning),
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState(Mutex::new(Session::new(HidConnector, real_sleep, backup_dir))))
+        .manage(knob)
+        .setup(move |app| {
+            let open = MenuItem::with_id(app, "open", "Open Keyknob", true, None::<&str>)?;
+            let toggle = CheckMenuItem::with_id(app, "knob", "Knob actions", true, enabled, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Keyknob", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &toggle, &quit])?;
+            let mut tray = TrayIconBuilder::with_id("main").tooltip("Keyknob").menu(&menu);
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.on_menu_event(|app, ev| match ev.id().as_ref() {
+                "open" => show_main(app),
+                "knob" => {
+                    let knob = app.state::<KnobState>();
+                    let mut c = knob.config.read().map(|c| c.clone()).unwrap_or_default();
+                    c.enabled = !c.enabled;
+                    let _ = save_knob(app, &knob, c);
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .build(app)?;
+            app.manage(TrayToggle(toggle));
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            // Closing the window keeps Keyknob (and the knob) running in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             connect,
             poll,
@@ -82,7 +214,13 @@ fn main() {
             get_factory_layer,
             set_key,
             backup_to,
-            restore_from
+            restore_from,
+            knob_get_config,
+            knob_set_config,
+            knob_status,
+            knob_press_state,
+            knob_press_setup,
+            knob_press_plain
         ])
         .run(tauri::generate_context!())
         .expect("error while running Keyknob");

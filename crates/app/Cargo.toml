@@ -13,6 +13,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 keyknob-core = { path = "../core" }
-tauri = { version = "2", features = [] }
+keyknob-knob = { path = "../knob" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 dirs = "6"

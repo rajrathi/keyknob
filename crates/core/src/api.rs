@@ -118,3 +118,29 @@ pub fn backup_to<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Sessi
 pub fn restore_from<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>, path: &str) -> Result<(), String> {
     s.restore_from(Path::new(path)).map_err(err)
 }
+
+/// Factory knob-press code (firmware "knob/mode key": sends Mute).
+pub const KNOB_PLAIN_SPEC: &str = "raw:0700001d";
+/// What Keyknob writes so the helper can see the press.
+pub const KNOB_F15_SPEC: &str = "key:f15";
+
+/// `"f15"` when Keyknob handles the press, `"plain"` for the factory
+/// behaviour, `"other"` for anything else; `None` when not connected.
+pub fn knob_press_state<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &Session<T, S, C>) -> Option<&'static str> {
+    let a = s.layer(0)?.get(crate::layout::KNOB_SLOT);
+    Some(if a == crate::action::Action::parse(KNOB_F15_SPEC).ok()? {
+        "f15"
+    } else if a == crate::action::Action::parse(KNOB_PLAIN_SPEC).ok()? {
+        "plain"
+    } else {
+        "other"
+    })
+}
+
+pub fn knob_press_setup<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Result<SlotDto, String> {
+    set_key(s, 0, crate::layout::KNOB_SLOT, KNOB_F15_SPEC, false)
+}
+
+pub fn knob_press_plain<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &mut Session<T, S, C>) -> Result<SlotDto, String> {
+    set_key(s, 0, crate::layout::KNOB_SLOT, KNOB_PLAIN_SPEC, false)
+}

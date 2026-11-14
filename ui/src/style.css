@@ -61,3 +61,23 @@ button.secondary { margin-top: 12px; }
 .msg .actions .danger { border-color: var(--danger); color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .board.offline { opacity: 0.45; filter: grayscale(1); }
+
+.knob-view { display: flex; flex-direction: column; gap: 14px; max-width: 980px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.card h2 { font-size: 15px; margin: 0 0 6px; }
+.card p { margin: 4px 0; }
+.card .muted { color: var(--muted); font-size: 13px; }
+.card code, .cmd { font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", monospace; font-size: 12px; }
+.cmd { display: block; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 6px; user-select: all; overflow-x: auto; white-space: pre; }
+.row-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.knob-table { width: 100%; border-collapse: collapse; }
+.knob-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); padding: 6px 8px; font-weight: 600; }
+.knob-table td { padding: 6px 8px; vertical-align: top; }
+.knob-table td:first-child { font-weight: 600; white-space: nowrap; padding-top: 12px; }
+.knob-table select, .knob-table input { font: inherit; width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); min-height: 36px; }
+.knob-table input { margin-top: 4px; font-family: ui-monospace, monospace; font-size: 12px; }
+.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+.ok-text { color: var(--accent); }
+.bad-text { color: var(--danger); }
