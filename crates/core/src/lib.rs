@@ -1,12 +1,16 @@
 //! Keyknob core: protocol and safety layer for the AULA F75 Pro (SinoWealth firmware).
 
 pub mod action;
+pub mod api;
 pub mod backup;
+pub mod catalog;
 pub mod frame;
 pub mod keyboard;
 pub mod layer;
+pub mod layout;
 pub mod led;
 pub mod report;
+pub mod session;
 pub mod transport;
 
 /// Every error Keyknob's core can return. Display texts are user-facing.

@@ -57,18 +57,9 @@ fn backup_dir() -> PathBuf {
 
 /// Takes a backup into the data dir the first time Keyknob talks to this board.
 fn ensure_auto_backup(kb: &mut Kb) -> Result<(), Error> {
-    let dir = backup_dir();
-    let has_one = std::fs::read_dir(&dir)
-        .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".keyknob.json")))
-        .unwrap_or(false);
-    if has_one {
-        return Ok(());
+    if let Some(p) = keyknob_core::backup::ensure_auto_backup(kb, &backup_dir())? {
+        eprintln!("Saved a first backup of your keyboard to {}", p.display());
     }
-    std::fs::create_dir_all(&dir).map_err(|e| Error::Io(format!("{}: {e}", dir.display())))?;
-    let stamp = humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string().replace(':', "-");
-    let path = dir.join(format!("backup-{stamp}.keyknob.json"));
-    Backup::take(kb)?.save(&path)?;
-    eprintln!("Saved a first backup of your keyboard to {}", path.display());
     Ok(())
 }
 

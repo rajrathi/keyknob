@@ -12,9 +12,14 @@ pub struct MockTransport {
     /// Fail this many upcoming sends.
     pub fail_sends: usize,
     pub send_attempts: usize,
+    /// Simulates the cable being pulled.
+    pub gone: bool,
 }
 
 impl FeatureTransport for MockTransport {
+    fn still_present(&mut self) -> bool {
+        !self.gone
+    }
     fn send_feature(&mut self, buf: &[u8]) -> Result<(), Error> {
         self.send_attempts += 1;
         if self.fail_sends > 0 {
