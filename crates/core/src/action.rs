@@ -135,6 +135,24 @@ impl Action {
                 _ => Err(bad()),
             },
             "firmware" => Ok(Action::Firmware(parse_hex_u8(arg).ok_or_else(bad)?)),
+            "macro" => {
+                let mut it = arg.split(':');
+                let n: u16 = it.next().and_then(|n| n.parse().ok()).filter(|n| (1..=256).contains(n)).ok_or_else(bad)?;
+                let mode = match it.next().unwrap_or("once") {
+                    "once" => 1,
+                    "held" => 2,
+                    "toggle" => 4,
+                    _ => return Err(bad()),
+                };
+                let count: u8 = match it.next() {
+                    None => 1,
+                    Some(c) => c.parse().ok().filter(|c| *c >= 1).ok_or_else(bad)?,
+                };
+                if it.next().is_some() {
+                    return Err(bad());
+                }
+                Ok(Action::Macro { mode, count, index: (n - 1) as u8 })
+            }
             "raw" => {
                 let v = hex::decode(arg).map_err(|_| bad())?;
                 let b: [u8; 4] = v.try_into().map_err(|_| bad())?;

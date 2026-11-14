@@ -46,6 +46,13 @@ pub fn encode_read_request(cmd: u8, sub: u8, len: u16) -> [u8; REPORT_LEN] {
     buf
 }
 
+/// One packet of a multi-packet read (`total` packets, this is `index`).
+pub fn encode_read_request_at(cmd: u8, sub: u8, total: u8, index: u8, len: u16) -> [u8; REPORT_LEN] {
+    let mut buf = [0u8; REPORT_LEN];
+    header(&mut buf, cmd | 0x80, sub, total, index, len);
+    buf
+}
+
 /// Validates a GetFeature reply for `cmd` and returns the `len` payload bytes
 /// we asked for (taken from byte 8, as the vendor driver does).
 pub fn decode_reply(cmd: u8, len: usize, buf: &[u8]) -> Result<Vec<u8>, Error> {

@@ -1,6 +1,6 @@
 //! Timed reads/writes and verified layer writes on top of a `FeatureTransport`.
 
-use crate::frame::{decode_reply, encode_read_request, encode_write, REPORT_ID, REPORT_LEN};
+use crate::frame::{decode_reply, encode_read_request, encode_read_request_at, encode_write, MAX_PAYLOAD, REPORT_ID, REPORT_LEN};
 use crate::layer::{Layer, LAYER_BYTES};
 use crate::led::{LedBlock, LED_BYTES};
 use crate::transport::{FeatureTransport, Sleeper};
@@ -50,6 +50,23 @@ impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
         buf[0] = REPORT_ID;
         let n = self.t.get_feature(&mut buf)?;
         Ok(buf[..n].to_vec())
+    }
+
+    /// Reads `len` bytes as several ≤512-byte packets (e.g. the macro bank).
+    pub fn read_long(&mut self, cmd: u8, sub: u8, len: usize) -> Result<Vec<u8>, Error> {
+        let total = len.div_ceil(MAX_PAYLOAD);
+        let total_u8 = u8::try_from(total).map_err(|_| Error::PayloadTooLarge)?;
+        let mut out = Vec::with_capacity(len);
+        for i in 0..total {
+            let size = (len - i * MAX_PAYLOAD).min(MAX_PAYLOAD);
+            self.t.send_feature(&encode_read_request_at(cmd, sub, total_u8, i as u8, size as u16))?;
+            self.s.sleep_ms(READ_WAIT_MS);
+            let mut buf = [0u8; REPORT_LEN];
+            buf[0] = REPORT_ID;
+            let n = self.t.get_feature(&mut buf)?;
+            out.extend(decode_reply(cmd, size, &buf[..n])?);
+        }
+        Ok(out)
     }
 
     pub fn write(&mut self, cmd: u8, sub: u8, payload: &[u8]) -> Result<(), Error> {

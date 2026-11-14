@@ -129,3 +129,29 @@ fn raw_reply_is_returned_undecoded_for_diagnostics() {
     assert_eq!(&r[..2], &[0x06, 0x84]);
     assert_eq!(&kb.t().sent[0][..3], &[0x06, 0x83, 0x01]);
 }
+
+#[test]
+fn long_reads_request_each_packet_and_assemble_in_order() {
+    let p0 = [1u8; 512];
+    let p1 = [2u8; 512];
+    let mut r0 = reply(0x85, &p0);
+    r0[4] = 3;
+    let mut r1 = reply(0x85, &p1);
+    r1[4] = 3;
+    r1[5] = 1;
+    let mut r2 = reply(0x85, &[3u8; 100]);
+    r2[5] = 2;
+    let mut kb = kb_with(vec![r0, r1, r2]);
+    let data = kb.read_long(0x05, 0, 1124).unwrap();
+    assert_eq!(data.len(), 1124);
+    assert_eq!((data[0], data[600], data[1123]), (1, 2, 3));
+    let sent = &kb.t().sent;
+    assert_eq!(&sent[0][..8], &[6, 0x85, 0, 0, 3, 0, 0x00, 0x02]);
+    assert_eq!(&sent[2][..8], &[6, 0x85, 0, 0, 3, 2, 100, 0]);
+}
+
+#[test]
+fn long_read_with_a_short_packet_fails() {
+    let mut kb = kb_with(vec![reply(0x85, &[1u8; 512]), reply(0x85, &[0u8; 4])[..20].to_vec()]);
+    assert!(kb.read_long(0x05, 0, 1024).is_err());
+}

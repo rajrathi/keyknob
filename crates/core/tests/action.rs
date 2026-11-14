@@ -74,3 +74,15 @@ fn usage_names_round_trip() {
     assert_eq!(usage_from_name("f13"), Some(0x68));
     assert_eq!(usage_from_name("a"), Some(0x04));
 }
+
+#[test]
+fn macro_specs() {
+    assert_eq!(Action::parse("macro:1").unwrap().to_bytes(), [3, 1, 1, 0]);
+    assert_eq!(Action::parse("macro:3:held").unwrap().to_bytes(), [3, 2, 1, 2]);
+    assert_eq!(Action::parse("macro:2:toggle").unwrap().to_bytes(), [3, 4, 1, 1]);
+    assert_eq!(Action::parse("macro:1:once:5").unwrap().to_bytes(), [3, 1, 5, 0]);
+    assert_eq!(Action::parse("macro:3:held").unwrap().describe(), "Macro 3 (repeat while held)");
+    for bad in ["macro:0", "macro:x", "macro:1:sometimes", "macro:1:once:0", "macro:300"] {
+        assert!(Action::parse(bad).is_err(), "{bad}");
+    }
+}
