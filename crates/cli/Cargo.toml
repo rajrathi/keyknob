@@ -1,0 +1,12 @@
+[package]
+name = "keyknob"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "keyknob"
+path = "src/main.rs"
+
+[dependencies]
+keyknob-core = { path = "../core" }
