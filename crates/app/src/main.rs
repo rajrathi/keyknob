@@ -3,6 +3,7 @@
 
 use keyknob_core::api::{self, KeyDto, SlotDto, Status};
 use keyknob_core::catalog::CatalogGroup;
+use keyknob_core::macros::Macro;
 use keyknob_core::session::{HidConnector, Session};
 use keyknob_core::transport::{HidTransport, RealSleep};
 use keyknob_knob::rules::{self as knob_rules, KnobConfig};
@@ -98,6 +99,21 @@ fn knob_press_setup(state: State<AppState>) -> Result<SlotDto, String> {
 #[tauri::command]
 fn knob_press_plain(state: State<AppState>) -> Result<SlotDto, String> {
     api::knob_press_plain(&mut state.lock())
+}
+
+#[tauri::command]
+fn get_macros(state: State<AppState>) -> Result<api::MacrosDto, String> {
+    api::get_macros(&mut state.lock())
+}
+
+#[tauri::command]
+fn save_macros(state: State<AppState>, macros: Vec<Macro>, remap: Vec<Option<usize>>) -> Result<(), String> {
+    api::save_macros(&mut state.lock(), macros, remap)
+}
+
+#[tauri::command]
+fn macro_from_text(name: String, text: String, delay_ms: u32) -> Macro {
+    Macro::from_text(&name, &text, delay_ms)
 }
 
 fn show_main(app: &AppHandle) {
@@ -220,7 +236,10 @@ fn main() {
             knob_status,
             knob_press_state,
             knob_press_setup,
-            knob_press_plain
+            knob_press_plain,
+            get_macros,
+            save_macros,
+            macro_from_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running Keyknob");

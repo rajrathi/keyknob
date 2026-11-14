@@ -2,12 +2,16 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, errorText, NEEDS_FORCE } from "./api";
 import { renderBoard, type BoardState } from "./keyboard";
 import { renderKnob } from "./knob";
+import { macroCatalog, renderMacros } from "./macros";
+import { invoke } from "@tauri-apps/api/core";
+import type { Macro } from "./lib/recorder";
 import { renderPicker } from "./picker";
 import type { CatalogGroup, KeyDto, SlotDto, Status } from "./types";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let layout: KeyDto[] = [];
+let baseCatalog: CatalogGroup[] = [];
 let catalog: CatalogGroup[] = [];
 let layer = 0;
 const slots: Map<number, SlotDto>[] = [new Map(), new Map()];
@@ -124,6 +128,15 @@ function choose(spec: string) {
   if (selected !== null) apply(selected, spec);
 }
 
+async function loadMacroCatalog() {
+  try {
+    const dto = await invoke<{ macros: Macro[] }>("get_macros");
+    catalog = dto.macros.length ? [...baseCatalog, macroCatalog(dto.macros)] : baseCatalog;
+  } catch {
+    catalog = baseCatalog;
+  }
+}
+
 async function loadLayers() {
   for (const l of [0, 1]) {
     const [cur, fac] = await Promise.all([api.layer(l), api.factoryLayer(l).catch(() => [] as SlotDto[])]);
@@ -146,6 +159,7 @@ async function applyStatus(st: Status) {
   if (st.backupPath) $("hint").textContent = `First backup of your keyboard saved to ${st.backupPath}`;
   if (!was) {
     await loadLayers();
+    await loadMacroCatalog();
     hideMsg();
     redraw();
   }
@@ -172,7 +186,8 @@ function startPolling() {
 }
 
 async function init() {
-  [layout, catalog] = await Promise.all([api.layout(), api.catalog()]);
+  [layout, baseCatalog] = await Promise.all([api.layout(), api.catalog()]);
+  catalog = baseCatalog;
   redraw();
   await refreshStatus();
   startPolling();
@@ -182,11 +197,19 @@ async function init() {
       for (const t of document.querySelectorAll('[role="tab"]')) t.setAttribute("aria-selected", String(t === tab));
       selected = null;
       $("panel").hidden = true;
-      const knob = tab.dataset.layer === "knob";
-      $("key-view").hidden = knob;
-      $("knob-view").hidden = !knob;
-      if (knob) {
+      const which = tab.dataset.layer;
+      $("key-view").hidden = which === "knob" || which === "macros";
+      $("knob-view").hidden = which !== "knob";
+      $("macros-view").hidden = which !== "macros";
+      if (which === "knob") {
         renderKnob($("knob-view")).catch((e) => setStatus(false, errorText(e)));
+        return;
+      }
+      if (which === "macros") {
+        renderMacros($("macros-view"), async () => {
+          await loadLayers();
+          await loadMacroCatalog();
+        });
         return;
       }
       layer = Number(tab.dataset.layer);

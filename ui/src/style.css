@@ -81,3 +81,16 @@ button.primary { background: var(--accent); color: var(--accent-fg); border-colo
 .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
 .ok-text { color: var(--accent); }
 .bad-text { color: var(--danger); }
+
+.macro-layout { display: grid; grid-template-columns: 220px 1fr; gap: 14px; }
+.macro-list { display: flex; flex-direction: column; gap: 4px; }
+.macro-list button { text-align: left; }
+.macro-list button[aria-current="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; min-height: 34px; }
+.chip { font-size: 12px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); }
+.meter { height: 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; margin-top: 6px; }
+.meter > span { display: block; height: 100%; background: var(--accent); }
+.recording { border-color: var(--danger) !important; color: var(--danger); }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.field input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); min-height: 36px; }
+button.danger { border-color: var(--danger); color: var(--danger); }

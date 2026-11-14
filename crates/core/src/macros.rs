@@ -212,7 +212,7 @@ pub fn parse_bank(bank: &[u8]) -> Vec<Macro> {
         table_end = table_end.min(off);
         let rec = &bank[off..off + len];
         let nlen = rec[0] as usize;
-        if nlen % 2 != 0 || 1 + nlen > len || (len - 1 - nlen) % 4 != 0 {
+        if !nlen.is_multiple_of(2) || 1 + nlen > len || !(len - 1 - nlen).is_multiple_of(4) {
             break;
         }
         let units: Vec<u16> = rec[1..1 + nlen].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
