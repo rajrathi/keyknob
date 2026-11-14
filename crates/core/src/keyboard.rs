@@ -1,0 +1,99 @@
+//! Timed reads/writes and verified layer writes on top of a `FeatureTransport`.
+
+use crate::frame::{decode_reply, encode_read_request, encode_write, REPORT_ID, REPORT_LEN};
+use crate::layer::Layer;
+use crate::led::LedBlock;
+use crate::transport::{FeatureTransport, Sleeper};
+use crate::Error;
+
+pub const CMD_KEYMAP: u8 = 0x03;
+pub const CMD_LED: u8 = 0x04;
+pub const LAYERS: u8 = 4;
+const PRE_SEND_MS: u64 = 20;
+const READ_WAIT_MS: u64 = 20;
+const RETRY_MS: u64 = 70;
+const ATTEMPTS: usize = 3;
+
+pub struct Keyboard<T: FeatureTransport, S: Sleeper> {
+    t: T,
+    s: S,
+}
+
+impl<T: FeatureTransport, S: Sleeper> Keyboard<T, S> {
+    pub fn new(t: T, s: S) -> Self {
+        Keyboard { t, s }
+    }
+
+    #[doc(hidden)]
+    pub fn t(&self) -> &T {
+        &self.t
+    }
+    #[doc(hidden)]
+    pub fn t_mut(&mut self) -> &mut T {
+        &mut self.t
+    }
+    #[doc(hidden)]
+    pub fn s(&self) -> &S {
+        &self.s
+    }
+
+    pub fn read(&mut self, cmd: u8, sub: u8) -> Result<Vec<u8>, Error> {
+        self.t.send_feature(&encode_read_request(cmd, sub))?;
+        self.s.sleep_ms(READ_WAIT_MS);
+        let mut buf = [0u8; REPORT_LEN];
+        buf[0] = REPORT_ID;
+        let n = self.t.get_feature(&mut buf)?;
+        decode_reply(cmd, &buf[..n])
+    }
+
+    pub fn write(&mut self, cmd: u8, sub: u8, payload: &[u8]) -> Result<(), Error> {
+        for packet in encode_write(cmd, sub, payload)? {
+            self.s.sleep_ms(PRE_SEND_MS);
+            let mut attempt = 1;
+            loop {
+                match self.t.send_feature(&packet) {
+                    Ok(()) => break,
+                    Err(e) if attempt >= ATTEMPTS => return Err(e),
+                    Err(_) => {
+                        attempt += 1;
+                        self.s.sleep_ms(RETRY_MS);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn read_layer_unchecked(&mut self, layer: u8) -> Result<Layer, Error> {
+        if layer >= LAYERS {
+            return Err(Error::BadLayer(format!("layer {layer} does not exist (0..{})", LAYERS - 1)));
+        }
+        let payload = self.read(CMD_KEYMAP, layer)?;
+        Layer::parse(layer, &payload)
+    }
+
+    pub fn read_layer(&mut self, layer: u8) -> Result<Layer, Error> {
+        let l = self.read_layer_unchecked(layer)?;
+        l.check_sane()?;
+        Ok(l)
+    }
+
+    pub fn read_led(&mut self) -> Result<LedBlock, Error> {
+        LedBlock::parse(&self.read(CMD_LED, 0)?)
+    }
+
+    /// Read → write → read back. On a mismatch the previous layer is written
+    /// back and `VerifyFailed` says whether that restore stuck.
+    pub fn write_layer_verified(&mut self, new: &Layer) -> Result<(), Error> {
+        let before = self.read_layer(new.index)?;
+        self.write(CMD_KEYMAP, new.index, new.as_bytes())?;
+        match self.read_layer_unchecked(new.index) {
+            Ok(after) if after == *new => Ok(()),
+            _ => {
+                let restored = self.write(CMD_KEYMAP, before.index, before.as_bytes()).is_ok()
+                    && matches!(self.read_layer_unchecked(before.index), Ok(l) if l == before);
+                Err(Error::VerifyFailed { layer: new.index, restored })
+            }
+        }
+    }
+}

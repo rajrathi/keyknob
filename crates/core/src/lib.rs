@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod frame;
+pub mod keyboard;
 pub mod layer;
 pub mod led;
 pub mod transport;
