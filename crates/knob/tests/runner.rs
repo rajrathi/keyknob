@@ -61,11 +61,15 @@ fn modifier_state_is_read_per_detent() {
     let mut r = Runner::new(scroll_cfg());
     let mut out = Rec::default();
     assert_eq!(r.handle(Mod { which: ModKey::Shift, down: true }, &mut out), Decision::PassThrough);
-    // Shift + right = native volume up: passes through (OS pop-up)
-    assert_eq!(r.handle(Knob(KnobEvent::Right), &mut out), Decision::PassThrough);
+    // Shift + right = volume up. The desktop ignores Shift+VolumeUp (COSMIC binds
+    // the bare key only), so the helper changes the volume itself.
+    assert_eq!(r.handle(Knob(KnobEvent::Right), &mut out), Decision::Swallow);
     r.handle(Mod { which: ModKey::Shift, down: false }, &mut out);
     assert_eq!(r.handle(Knob(KnobEvent::Right), &mut out), Decision::Swallow);
-    assert_eq!(out.0, vec![(KnobAction::Scroll { dx: 0, dy: -1 }, KnobEvent::Right)]);
+    assert_eq!(
+        out.0,
+        vec![(KnobAction::Volume(1), KnobEvent::Right), (KnobAction::Scroll { dx: 0, dy: -1 }, KnobEvent::Right)]
+    );
 }
 
 #[test]
@@ -75,9 +79,9 @@ fn left_and_right_shift_are_tracked_separately() {
     r.handle(Mod { which: ModKey::Shift, down: true }, &mut out);
     r.handle(Mod { which: ModKey::RightShift, down: true }, &mut out);
     r.handle(Mod { which: ModKey::Shift, down: false }, &mut out);
-    // right shift still held → still the Shift rule
-    assert_eq!(r.handle(Knob(KnobEvent::Left), &mut out), Decision::PassThrough);
-    assert!(out.0.is_empty());
+    // right shift still held → still the Shift rule (volume down, run by the helper)
+    assert_eq!(r.handle(Knob(KnobEvent::Left), &mut out), Decision::Swallow);
+    assert_eq!(out.0, vec![(KnobAction::Volume(-1), KnobEvent::Left)]);
 }
 
 #[test]
@@ -106,4 +110,17 @@ fn bigger_volume_steps_are_run_not_passed() {
     let mut out = Rec::default();
     assert_eq!(r.handle(Knob(KnobEvent::Right), &mut out), Decision::Swallow);
     assert_eq!(out.0, vec![(KnobAction::Volume(3), KnobEvent::Right)]);
+}
+
+#[test]
+fn native_turn_with_any_modifier_held_runs_volume_itself() {
+    // no rule for Ctrl → falls back to the Normal rule (native), but Ctrl is held
+    let mut r = Runner::new(KnobConfig::default());
+    let mut out = Rec::default();
+    r.handle(Mod { which: ModKey::Ctrl, down: true }, &mut out);
+    assert_eq!(r.handle(Knob(KnobEvent::Left), &mut out), Decision::Swallow);
+    assert_eq!(r.handle(Knob(KnobEvent::Press), &mut out), Decision::Swallow);
+    assert_eq!(out.0, vec![(KnobAction::Volume(-1), KnobEvent::Left), (KnobAction::Mute, KnobEvent::Press)]);
+    r.handle(Mod { which: ModKey::Ctrl, down: false }, &mut out);
+    assert_eq!(r.handle(Knob(KnobEvent::Left), &mut out), Decision::PassThrough, "no modifier: the key itself still passes");
 }

@@ -6,6 +6,7 @@ use crate::hub::{EV_KEY, EV_REL, KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP};
 use crate::keys::{char_key, combo, KEY_LEFTCTRL, KEY_LEFTSHIFT};
 use crate::rules::KnobEvent;
 use crate::runner::Output;
+use crate::system::{current_desktop, system_command, Desktop, SysAction};
 use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, InputEvent, KeyCode, RelativeAxisCode};
 use std::io;
@@ -24,6 +25,7 @@ const BTN_RIGHT: u16 = 0x111;
 pub struct UinputOutput {
     keys: VirtualDevice,
     wheel: VirtualDevice,
+    desktop: Desktop,
 }
 
 impl UinputOutput {
@@ -49,7 +51,7 @@ impl UinputOutput {
             r.insert(a);
         }
         let wheel = VirtualDevice::builder()?.name("Keyknob actions wheel").with_keys(&b)?.with_relative_axes(&r)?.build()?;
-        Ok(UinputOutput { keys, wheel })
+        Ok(UinputOutput { keys, wheel, desktop: current_desktop() })
     }
 
     fn key(&mut self, code: u16, value: i32) {
@@ -72,6 +74,18 @@ impl UinputOutput {
         }
     }
 
+    /// Asks the desktop to do `a` (works with modifiers held); falls back to the key.
+    fn system(&mut self, a: SysAction, key: u16, times: u32) {
+        for _ in 0..times {
+            let ok = system_command(self.desktop, a)
+                .and_then(|cmd| std::process::Command::new(&cmd[0]).args(&cmd[1..]).status().ok())
+                .is_some_and(|s| s.success());
+            if !ok {
+                self.tap(key, 1);
+            }
+        }
+    }
+
     fn scroll(&mut self, dx: i32, dy: i32) {
         let mut ev = Vec::new();
         if dy != 0 {
@@ -90,10 +104,15 @@ impl Output for UinputOutput {
     fn run(&mut self, a: &KnobAction, _ev: KnobEvent) {
         match a {
             KnobAction::Native | KnobAction::Nothing => {}
-            KnobAction::Volume(n) => self.tap(if *n > 0 { KEY_VOLUMEUP } else { KEY_VOLUMEDOWN }, n.unsigned_abs() as u32),
-            KnobAction::Mute => self.tap(KEY_MUTE, 1),
+            KnobAction::Volume(n) => {
+                let (a, k) = if *n > 0 { (SysAction::VolumeUp, KEY_VOLUMEUP) } else { (SysAction::VolumeDown, KEY_VOLUMEDOWN) };
+                self.system(a, k, n.unsigned_abs() as u32)
+            }
+            KnobAction::Mute => self.system(SysAction::Mute, KEY_MUTE, 1),
             KnobAction::Brightness(n) => {
-                self.tap(if *n > 0 { KEY_BRIGHTNESSUP } else { KEY_BRIGHTNESSDOWN }, n.unsigned_abs() as u32)
+                let (a, k) =
+                    if *n > 0 { (SysAction::BrightnessUp, KEY_BRIGHTNESSUP) } else { (SysAction::BrightnessDown, KEY_BRIGHTNESSDOWN) };
+                self.system(a, k, n.unsigned_abs() as u32)
             }
             KnobAction::Media(m) => self.tap(
                 match m {

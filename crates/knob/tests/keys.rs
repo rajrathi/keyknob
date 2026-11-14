@@ -1,4 +1,5 @@
 use keyknob_knob::keys::{char_key, combo, hid_to_linux};
+use keyknob_knob::system::{desktop_from, system_command, Desktop, SysAction};
 
 #[test]
 fn hid_usages_map_to_linux_codes() {
@@ -29,4 +30,27 @@ fn text_characters_map_with_shift() {
     assert_eq!(char_key(' '), Some((57, false)));
     assert_eq!(char_key('\n'), Some((28, false)));
     assert_eq!(char_key('é'), None);
+}
+
+#[test]
+fn desktop_detection() {
+    assert_eq!(desktop_from(Some("COSMIC")), Desktop::Cosmic);
+    assert_eq!(desktop_from(Some("pop:COSMIC")), Desktop::Cosmic);
+    assert_eq!(desktop_from(Some("GNOME")), Desktop::Other);
+    assert_eq!(desktop_from(None), Desktop::Other);
+}
+
+#[test]
+fn system_commands_per_desktop() {
+    let cosmic_up = system_command(Desktop::Cosmic, SysAction::VolumeUp).unwrap();
+    assert_eq!(cosmic_up[0], "busctl");
+    assert!(cosmic_up.contains(&"VolumeUp".to_string()));
+    assert!(system_command(Desktop::Cosmic, SysAction::BrightnessDown).unwrap().contains(&"DecreaseDisplayBrightness".to_string()));
+    assert_eq!(
+        system_command(Desktop::Other, SysAction::VolumeDown).unwrap(),
+        ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"]
+    );
+    assert_eq!(system_command(Desktop::Other, SysAction::Mute).unwrap(), ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
+    assert_eq!(system_command(Desktop::Cosmic, SysAction::Mute).unwrap(), ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
+    assert!(system_command(Desktop::Other, SysAction::BrightnessUp).is_none(), "no portable brightness command: use the key");
 }

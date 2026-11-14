@@ -68,11 +68,18 @@ impl Runner {
                         | (KnobAction::Volume(1), KnobEvent::Right)
                         | (KnobAction::Volume(-1), KnobEvent::Left)
                 );
+                // Desktops only bind the bare volume keys, so with a modifier
+                // held a passed-through key would do nothing: run it ourselves.
+                let mods_held = self.mods() != Mods::default();
                 match (native, e) {
                     // The press arrives as F15, which does nothing by itself: a
                     // "normal" press has to be emulated.
                     (true, KnobEvent::Press) => {
                         out.run(&KnobAction::Mute, e);
+                        Decision::Swallow
+                    }
+                    (true, _) if mods_held => {
+                        out.run(&KnobAction::Volume(if e == KnobEvent::Right { 1 } else { -1 }), e);
                         Decision::Swallow
                     }
                     (true, _) => Decision::PassThrough,
