@@ -19,8 +19,8 @@ pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_F15: u16 = 185;
 const KEY_A: u16 = 30;
 
-/// Keyboard (cable), 2.4G receiver, Bluetooth.
-pub const KNOWN_IDS: [(u16, u16); 3] = [(0x258a, 0x010c), (0x3554, 0xfa09), (0x3554, 0xfa08)];
+/// Keyboard (cable), 2.4G receiver, Bluetooth (seen on macOS: 3554:fa07).
+pub const KNOWN_IDS: [(u16, u16); 3] = [(0x258a, 0x010c), (0x3554, 0xfa09), (0x3554, 0xfa07)];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RawEvent {

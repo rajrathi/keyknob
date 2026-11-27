@@ -38,6 +38,7 @@ fn swap_globe_and_custom_changes() {
         let ids = m["conditions"][0]["identifiers"].as_array().unwrap();
         assert!(ids.contains(&json!({ "vendor_id": 0x258a, "product_id": 0x010c })), "only the F75 (cable)");
         assert!(ids.contains(&json!({ "vendor_id": 0x3554, "product_id": 0xfa09 })), "only the F75 (2.4G)");
+        assert!(ids.contains(&json!({ "vendor_id": 0x3554, "product_id": 0xfa07 })), "only the F75 (Bluetooth)");
     }
 }
 

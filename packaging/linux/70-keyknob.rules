@@ -6,6 +6,7 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa09", TAG+="uacc
 # input event nodes: the knob helper reads them (and grabs only Consumer Control)
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa09", TAG+="uaccess"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa08", TAG+="uaccess"
+# Bluetooth: no USB attributes, so match the input device ids
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="3554", ATTRS{id/product}=="fa07", TAG+="uaccess"
 # virtual devices for passthrough and knob actions
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
