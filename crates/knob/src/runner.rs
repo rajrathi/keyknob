@@ -92,3 +92,13 @@ impl Runner {
         }
     }
 }
+
+/// Hands actions to another thread, so an input callback (macOS event tap)
+/// returns at once; the receiver runs them with the real output.
+pub struct ChannelOutput(pub std::sync::mpsc::Sender<(KnobAction, KnobEvent)>);
+
+impl Output for ChannelOutput {
+    fn run(&mut self, a: &KnobAction, ev: KnobEvent) {
+        let _ = self.0.send((a.clone(), ev));
+    }
+}

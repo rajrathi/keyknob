@@ -1855,6 +1855,7 @@ dependencies = [
  "keyknob-core",
  "keyknob-knob",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -1878,6 +1879,7 @@ version = "0.1.0"
 dependencies = [
  "evdev",
  "keyknob-core",
+ "objc2",
  "serde",
  "serde_json",
 ]

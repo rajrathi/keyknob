@@ -10,29 +10,12 @@ use crate::rules::KnobConfig;
 use crate::runner::Runner;
 use evdev::uinput::VirtualDevice;
 use evdev::{Device, InputEvent};
-use serde::Serialize;
+pub use crate::status::{BackendHandle, BackendStatus};
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 const RESCAN: Duration = Duration::from_secs(2);
-
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct BackendStatus {
-    /// e.g. "BY Tech Gaming Keyboard Consumer Control (knob turns)"
-    pub attached: Vec<String>,
-    pub error: Option<String>,
-}
-
-pub struct BackendHandle {
-    status: Arc<Mutex<BackendStatus>>,
-}
-
-impl BackendHandle {
-    pub fn status(&self) -> BackendStatus {
-        self.status.lock().map(|s| s.clone()).unwrap_or_default()
-    }
-}
 
 enum Msg {
     Frame(String, Role, Vec<RawEvent>),
