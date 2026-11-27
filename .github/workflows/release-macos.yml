@@ -30,16 +30,47 @@ jobs:
       - run: npm test
       - run: cargo test
       - name: Build
-        run: npx tauri build --target universal-apple-darwin --bundles dmg
+        run: npx tauri build --target universal-apple-darwin --bundles app
+      # One fixed self-signed certificate for every release, so macOS keeps
+      # Keyknob's Accessibility / Input Monitoring permissions across updates
+      # (ad-hoc signatures change with every build). Without the secrets the
+      # app stays ad-hoc signed.
+      - name: Sign with Keyknob's certificate
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          app=target/universal-apple-darwin/release/bundle/macos/Keyknob.app
+          if [ -z "$MACOS_CERT_P12" ]; then
+            echo "::warning::No MACOS_CERT_P12 secret: ad-hoc signed, permissions reset on each update."
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/keyknob.keychain-db"
+          kcpw="$(uuidgen)"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          # self-signed: trust it for code signing on this runner only
+          security find-certificate -c "Keyknob Self-Signed" -p "$kc" > "$RUNNER_TEMP/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem" || true
+          codesign --force --deep --sign "Keyknob Self-Signed" --keychain "$kc" "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          echo "Designated requirement (what macOS ties permissions to):"
+          codesign -d -r- "$app" 2>&1 | tee "$RUNNER_TEMP/dr.txt"
+          grep -q "certificate leaf" "$RUNNER_TEMP/dr.txt"
       - name: Release
         id: rel
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          src=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
           dmg="Keyknob_${version}_universal.dmg"
-          cp "$src" "$dmg"
+          hdiutil create -volname Keyknob -srcfolder target/universal-apple-darwin/release/bundle/macos/Keyknob.app -ov -format UDZO "$dmg"
           sha=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
           pre=""
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || pre="--prerelease"

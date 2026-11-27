@@ -39,8 +39,12 @@ the tagged commit isn't on `main`). Then point the cask at it:
 (With a `TAP_TOKEN` secret, a token that can push to the tap repository, the
 release workflow does this step itself.)
 
-Keyknob is ad-hoc signed, not notarized (that needs a paid Apple developer
-account). The cask removes the download quarantine so macOS opens it.
+Keyknob isn't notarized (that needs a paid Apple developer account). From
+0.1.2, releases are signed with one fixed self-signed certificate ("Keyknob
+Self-Signed", kept as the `MACOS_CERT_P12` / `MACOS_CERT_PASSWORD` secrets),
+so macOS keeps Keyknob's permissions across updates. Builds made with
+`install-from-source.sh` are ad-hoc signed. The cask removes the download
+quarantine so macOS opens it.
 
 ## How settings are split
 
@@ -90,7 +94,7 @@ F2, etc. keys as standard function keys" in System Settings → Keyboard.
 |---|---|
 | "macOS blocked Keyknob from the keyboard" | System Settings → Privacy & Security → Input Monitoring → turn Keyknob on → Reconnect |
 | "Another app is holding the keyboard" | Quit Karabiner-Elements from its menu-bar icon, change the setting, start it again |
-| Knob tab asks for Accessibility after an update | A new build has a new signature: turn Keyknob off and on again under Accessibility |
+| "macOS blocked Keyknob" / Knob tab asks for Accessibility after an update | Quit Keyknob, run `tccutil reset ListenEvent app.keyknob; tccutil reset Accessibility app.keyknob`, open Keyknob and allow again. From 0.1.2 on, releases are signed with one fixed certificate, so this is needed once (moving to 0.1.2) and not after later updates |
 | Globe key does nothing | Karabiner-Elements → EventViewer: the knob press should show `f15` (Caps Lock `caps_lock`) from the F75. Check "Keyknob: Mac key changes" is on (Complex Modifications) and "Modify events" is on for the keyboard (Devices) |
 | Command and Option are backwards | The keyboard is in Mac mode: press Fn+W |
 | Holding the knob changed the backlight | The keyboard's own long-press mode (~3 s): hold it again to leave. Use Caps Lock or Right Ctrl as Globe for long holds |
