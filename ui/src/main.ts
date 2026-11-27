@@ -3,6 +3,7 @@ import { api, errorText, NEEDS_FORCE } from "./api";
 import { renderBoard, type BoardState } from "./keyboard";
 import { renderKnob } from "./knob";
 import { renderLighting } from "./lighting";
+import { renderMac } from "./mac";
 import { macroCatalog, renderMacros } from "./macros";
 import { invoke } from "@tauri-apps/api/core";
 import type { Macro } from "./lib/recorder";
@@ -199,10 +200,15 @@ async function init() {
       selected = null;
       $("panel").hidden = true;
       const which = tab.dataset.layer;
-      $("key-view").hidden = which === "knob" || which === "macros" || which === "lighting";
+      $("key-view").hidden = which === "knob" || which === "macros" || which === "lighting" || which === "mac";
       $("knob-view").hidden = which !== "knob";
       $("macros-view").hidden = which !== "macros";
       $("lighting-view").hidden = which !== "lighting";
+      $("mac-view").hidden = which !== "mac";
+      if (which === "mac") {
+        renderMac($("mac-view"), loadLayers).catch((e) => setStatus(false, errorText(e)));
+        return;
+      }
       if (which === "lighting") {
         renderLighting($("lighting-view"));
         return;

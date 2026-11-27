@@ -3,7 +3,7 @@ import { errorText } from "./api";
 import { fromConfig, toConfig, type KnobConfig, type ModRow, type Row } from "./lib/knobForm";
 
 interface KnobConfigDto { config: KnobConfig; warning: string | null }
-interface KnobStatus { attached: string[]; error: string | null }
+interface KnobStatus { attached: string[]; error: string | null; needsPermission: string | null }
 type PressState = "f15" | "plain" | "other" | null;
 
 const CUSTOM = "__custom";
@@ -11,7 +11,7 @@ const UDEV_CMD =
   "sudo cp ~/keyknob/packaging/linux/70-keyknob.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger";
 
 /** [spec, label] in menu order. "" = same as Normal (modifier rows only). */
-const TURN_PRESETS: [string, string][] = [
+const LINUX_TURN_PRESETS: [string, string][] = [
   ["native", "Normal (volume)"],
   ["scroll:up:1", "Scroll up"],
   ["scroll:down:1", "Scroll down"],
@@ -33,7 +33,7 @@ const TURN_PRESETS: [string, string][] = [
   ["media:next", "Next track"],
   ["nothing", "Nothing"],
 ];
-const PRESS_PRESETS: [string, string][] = [
+const LINUX_PRESS_PRESETS: [string, string][] = [
   ["native", "Normal (mute)"],
   ["media:play", "Play / pause"],
   ["media:next", "Next track"],
@@ -42,7 +42,32 @@ const PRESS_PRESETS: [string, string][] = [
   ["keys:win", "Open launcher (Super)"],
   ["nothing", "Nothing"],
 ];
-const ROW_LABEL: Record<ModRow, string> = { none: "Normal", shift: "With Shift", ctrl: "With Ctrl", alt: "With Alt" };
+/** macOS: Command (= "win" in key specs) instead of Ctrl for app shortcuts. */
+const MAC_SHORTCUTS: Record<string, [string, string]> = {
+  "keys:ctrl+shift+tab": ["keys:win+shift+lbracket", "Previous tab"],
+  "keys:ctrl+tab": ["keys:win+shift+rbracket", "Next tab"],
+  "keys:ctrl+z": ["keys:win+z", "Undo"],
+  "keys:ctrl+shift+z": ["keys:win+shift+z", "Redo"],
+  "keys:ctrl+w": ["keys:win+w", "Close tab"],
+  "keys:ctrl+0": ["keys:win+0", "Reset zoom"],
+  "keys:win": ["keys:win+space", "Spotlight"],
+};
+const macify = (list: [string, string][]): [string, string][] => list.map(([v, t]) => MAC_SHORTCUTS[v] ?? [v, t]);
+
+let TURN_PRESETS = LINUX_TURN_PRESETS;
+let PRESS_PRESETS = LINUX_PRESS_PRESETS;
+let ROW_LABEL: Record<ModRow, string> = { none: "Normal", shift: "With Shift", ctrl: "With Ctrl", alt: "With Alt" };
+let CUSTOM_HINT = "keys:ctrl+alt+t · run:firefox · text:hello";
+
+function usePlatform(p: string) {
+  const mac = p === "macos";
+  TURN_PRESETS = mac ? macify(LINUX_TURN_PRESETS) : LINUX_TURN_PRESETS;
+  PRESS_PRESETS = mac ? macify(LINUX_PRESS_PRESETS) : LINUX_PRESS_PRESETS;
+  ROW_LABEL = mac
+    ? { none: "Normal", shift: "With ⇧ Shift", ctrl: "With ⌃ Control", alt: "With ⌥ Option" }
+    : { none: "Normal", shift: "With Shift", ctrl: "With Ctrl", alt: "With Alt" };
+  CUSTOM_HINT = mac ? "keys:win+shift+4 · run:open -a Safari · text:hello" : "keys:ctrl+alt+t · run:firefox · text:hello";
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]) {
   const e = Object.assign(document.createElement(tag), props);
@@ -65,7 +90,7 @@ function cell(row: Row, field: "left" | "right" | "press", onChange: () => void)
   sel.append(opt(CUSTOM, "Custom…"));
   const input = document.createElement("input");
   input.type = "text";
-  input.placeholder = "keys:ctrl+alt+t · run:firefox · text:hello";
+  input.placeholder = CUSTOM_HINT;
   const known = row[field] === "" || presets.some(([v]) => v === row[field]);
   sel.value = known ? row[field] : CUSTOM;
   input.value = known ? "" : row[field];
@@ -84,11 +109,13 @@ function cell(row: Row, field: "left" | "right" | "press", onChange: () => void)
 }
 
 export async function renderKnob(root: HTMLElement): Promise<void> {
-  const [dto, status, press] = await Promise.all([
+  const [dto, status, press, platform] = await Promise.all([
     invoke<KnobConfigDto>("knob_get_config"),
     invoke<KnobStatus>("knob_status"),
     invoke<PressState>("knob_press_state").catch(() => null),
+    invoke<string>("platform").catch(() => "linux"),
   ]);
+  usePlatform(platform);
   const rows = fromConfig(dto.config);
   let enabled = dto.config.enabled;
 
@@ -96,7 +123,16 @@ export async function renderKnob(root: HTMLElement): Promise<void> {
   const helper = el("div", { className: "card" }, el("h2", { textContent: "Knob helper" }));
   if (status.error) {
     helper.append(el("p", { className: "bad-text", textContent: status.error }));
-    if (/udev|permission|No AULA/i.test(status.error)) {
+    if (status.needsPermission) {
+      const allow = el("button", { type: "button", className: "primary", textContent: "Allow…" });
+      allow.addEventListener("click", async () => {
+        await invoke("request_permissions").catch(() => {});
+        await invoke("open_link", { which: status.needsPermission === "accessibility" ? "accessibility" : "input-monitoring" }).catch(() => {});
+      });
+      const recheck = el("button", { type: "button", textContent: "Check again" });
+      recheck.addEventListener("click", () => renderKnob(root));
+      helper.append(el("div", { className: "row-actions" }, allow, recheck));
+    } else if (platform === "linux" && /udev|permission|No AULA/i.test(status.error)) {
       helper.append(el("p", { className: "muted", textContent: "Run this once in a terminal, then replug the keyboard:" }), el("code", { className: "cmd", textContent: UDEV_CMD }));
     }
   } else {
@@ -174,7 +210,10 @@ export async function renderKnob(root: HTMLElement): Promise<void> {
     "div",
     { className: "card" },
     el("h2", { textContent: "What the knob does" }),
-    el("p", { className: "muted", textContent: "Hold Shift, Ctrl or Alt while turning for a second set of actions. Press actions need the knob press handled by Keyknob (above)." }),
+    el("p", {
+      className: "muted",
+      textContent: `Hold ${platform === "macos" ? "Shift, Control or Option" : "Shift, Ctrl or Alt"} while turning for a second set of actions. Press actions need the knob press handled by Keyknob (above).`,
+    }),
     table,
     el("div", { className: "row-actions" }, el("label", { className: "switch" }, sw, "Knob actions on"), save, saveMsg),
   );

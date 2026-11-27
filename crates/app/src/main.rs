@@ -6,6 +6,8 @@ use keyknob_core::catalog::CatalogGroup;
 use keyknob_core::macros::Macro;
 use keyknob_core::session::{HidConnector, Session};
 use keyknob_core::transport::{HidTransport, RealSleep};
+use keyknob_core::globe::GlobeState;
+use keyknob_knob::karabiner::{Karabiner, KarabinerStatus};
 use keyknob_knob::rules::{self as knob_rules, KnobConfig};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -37,8 +39,8 @@ struct KnobState {
     config: Arc<RwLock<KnobConfig>>,
     path: PathBuf,
     warning: Mutex<Option<String>>,
-    #[cfg(target_os = "linux")]
-    backend: keyknob_knob::linux::BackendHandle,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    backend: keyknob_knob::status::BackendHandle,
 }
 
 /// The tray's "Knob actions" check item, kept in sync with the config.
@@ -51,9 +53,11 @@ struct KnobConfigDto {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct KnobStatus {
     attached: Vec<String>,
     error: Option<String>,
+    needs_permission: Option<String>,
 }
 
 fn save_knob(app: &AppHandle, knob: &KnobState, config: KnobConfig) -> Result<(), String> {
@@ -81,15 +85,19 @@ fn knob_set_config(app: AppHandle, knob: State<KnobState>, config: KnobConfig) -
 
 #[tauri::command]
 fn knob_status(knob: State<KnobState>) -> KnobStatus {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let s = knob.backend.status();
-        KnobStatus { attached: s.attached, error: s.error }
+        KnobStatus { attached: s.attached, error: s.error, needs_permission: s.needs_permission }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = knob;
-        KnobStatus { attached: vec![], error: Some("Knob actions aren't available on this operating system yet.".into()) }
+        KnobStatus {
+            attached: vec![],
+            error: Some("Knob actions aren't available on this operating system yet.".into()),
+            needs_permission: None,
+        }
     }
 }
 
@@ -131,6 +139,78 @@ async fn get_lighting(state: State<'_, AppState>) -> Result<api::LightingDto, St
 #[tauri::command]
 async fn set_lighting(state: State<'_, AppState>, change: api::LightingChange) -> Result<api::LightingDto, String> {
     on_board(&state, move |s| api::set_lighting(s, change)).await?
+}
+
+/// "linux", "macos" or "windows": the UI words some things per OS.
+#[tauri::command]
+fn platform() -> &'static str {
+    std::env::consts::OS
+}
+
+#[tauri::command]
+async fn globe_state(state: State<'_, AppState>) -> Result<Option<GlobeState>, String> {
+    on_board(&state, |s| api::globe_state(s)).await
+}
+
+#[tauri::command]
+async fn globe_setup(state: State<'_, AppState>, globe: usize, fn_to: Option<usize>) -> Result<GlobeState, String> {
+    on_board(&state, move |s| api::globe_setup(s, globe, fn_to)).await?
+}
+
+#[tauri::command]
+async fn globe_undo(state: State<'_, AppState>) -> Result<GlobeState, String> {
+    on_board(&state, api::globe_undo).await?
+}
+
+fn karabiner() -> Result<Karabiner, String> {
+    dirs::home_dir().map(|h| Karabiner::for_home(&h)).ok_or_else(|| "can't find your home folder".to_string())
+}
+
+#[tauri::command]
+fn karabiner_status() -> Result<KarabinerStatus, String> {
+    Ok(karabiner()?.status(keyknob_knob::karabiner::app_installed()))
+}
+
+#[tauri::command]
+fn karabiner_install() -> Result<KarabinerStatus, String> {
+    let k = karabiner()?;
+    k.install()?;
+    Ok(k.status(keyknob_knob::karabiner::app_installed()))
+}
+
+#[tauri::command]
+fn karabiner_remove() -> Result<KarabinerStatus, String> {
+    let k = karabiner()?;
+    k.remove()?;
+    Ok(k.status(keyknob_knob::karabiner::app_installed()))
+}
+
+/// The rule file, for copying to a Mac by hand.
+#[tauri::command]
+fn karabiner_rule() -> String {
+    serde_json::to_string_pretty(&keyknob_knob::karabiner::asset()).unwrap_or_default()
+}
+
+/// Opens one of a fixed set of pages or settings panes (never an arbitrary URL).
+#[tauri::command]
+fn open_link(which: String) -> Result<(), String> {
+    let target = match which.as_str() {
+        "karabiner-download" => "https://karabiner-elements.pqrs.org/",
+        "accessibility" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        "input-monitoring" => "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+        "keyboard-settings" => "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+        "karabiner-app" => "/Applications/Karabiner-Elements.app",
+        _ => return Err(format!("unknown link `{which}`")),
+    };
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(target).spawn().map(|_| ()).map_err(|e| format!("{opener}: {e}"))
+}
+
+/// macOS: shows the system's Accessibility / Input Monitoring prompts.
+#[tauri::command]
+fn request_permissions() {
+    #[cfg(target_os = "macos")]
+    keyknob_knob::macos::request_permissions();
 }
 
 /// Shows the window, creating it again if it was closed.
@@ -213,8 +293,8 @@ fn main() {
     let enabled = knob_config.enabled;
     let config = Arc::new(RwLock::new(knob_config));
     let knob = KnobState {
-        #[cfg(target_os = "linux")]
-        backend: keyknob_knob::linux::spawn(config.clone()),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        backend: keyknob_knob::spawn_backend(config.clone()),
         config,
         path: knob_path,
         warning: Mutex::new(warning),
@@ -267,18 +347,28 @@ fn main() {
             save_macros,
             macro_from_text,
             get_lighting,
-            set_lighting
+            set_lighting,
+            platform,
+            globe_state,
+            globe_setup,
+            globe_undo,
+            karabiner_status,
+            karabiner_install,
+            karabiner_remove,
+            karabiner_rule,
+            open_link,
+            request_permissions
         ])
         .build(tauri::generate_context!())
         .expect("error while building Keyknob")
-        .run(|_app, event| {
+        .run(|_app, event| match event {
             // Closing the window destroys it (hiding a WebKitGTK window on
             // Wayland + NVIDIA drops the compositor connection); Keyknob and
             // the knob keep running in the tray. Only "Quit" (exit code set) exits.
-            if let RunEvent::ExitRequested { api, code, .. } = event {
-                if code.is_none() {
-                    api.prevent_exit();
-                }
-            }
+            RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+            // macOS: clicking the Dock icon brings the window back
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show_main(_app),
+            _ => {}
         });
 }
