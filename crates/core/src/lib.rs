@@ -5,6 +5,7 @@ pub mod api;
 pub mod backup;
 pub mod catalog;
 pub mod frame;
+pub mod globe;
 pub mod keyboard;
 pub mod layer;
 pub mod layout;
@@ -35,6 +36,10 @@ pub enum Error {
     NotConnected,
     #[error("No permission to talk to the keyboard. Install the udev rule: sudo cp packaging/linux/70-keyknob.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger, then replug the cable. ({0})")]
     PermissionDenied(String),
+    #[error("macOS blocked Keyknob from the keyboard. Open System Settings → Privacy & Security → Input Monitoring, turn Keyknob on, then click Reconnect. ({0})")]
+    MacInputMonitoring(String),
+    #[error("Another app is holding the keyboard for itself (usually Karabiner-Elements). Quit Karabiner-Elements from its menu-bar icon while you change keyboard settings, click Reconnect, and start it again afterwards. ({0})")]
+    DeviceBusy(String),
     #[error("HID error: {0}")]
     Hid(String),
     #[error("layer {layer} did not read back as written; {}", if *restored { "the previous layer was restored" } else { "restoring the previous layer ALSO failed: run `keyknob restore <backup>`" })]

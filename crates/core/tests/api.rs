@@ -293,3 +293,40 @@ fn set_lighting_restores_when_read_back_differs() {
     let e = api::set_lighting(&mut s, req).unwrap_err();
     assert!(e.contains("lighting"), "{e}");
 }
+
+#[test]
+fn globe_setup_on_caps_and_undo() {
+    let (f0, f1) = (factory(0), factory(1));
+    let (mut g0, mut g1) = (f0.clone(), f1.clone());
+    g0[12..16].copy_from_slice(&[0, 0, 0, 0x6b]);
+    g1[12..16].copy_from_slice(&[0, 0, 0, 0x6b]);
+    let mut s = connected(
+        vec![
+            // setup: L0 slot 3, then L1 slot 3 (read, re-read, read back)
+            reply(0x83, &f0), reply(0x83, &f0), reply(0x83, &g0),
+            reply(0x83, &f1), reply(0x83, &f1), reply(0x83, &g1),
+            // undo: the same two slots, back to factory
+            reply(0x83, &g0), reply(0x83, &g0), reply(0x83, &f0),
+            reply(0x83, &g1), reply(0x83, &g1), reply(0x83, &f1),
+        ],
+        "globe",
+    );
+    let st = api::globe_state(&s).unwrap();
+    assert!(st.globe_slots.is_empty());
+    assert_eq!(st.fn_slots, vec![53]);
+    let st = api::globe_setup(&mut s, 3, None).unwrap();
+    assert_eq!(st.globe_slots, vec![3]);
+    assert_eq!(api::get_layer(&s, 1).unwrap()[3].hex, "0000006b");
+    let json = serde_json::to_string(&st).unwrap();
+    assert_eq!(json, r#"{"globeSlots":[3],"fnSlots":[53]}"#);
+    let st = api::globe_undo(&mut s).unwrap();
+    assert!(st.globe_slots.is_empty());
+    assert_eq!(api::get_layer(&s, 0).unwrap()[3].label, "Caps Lock");
+}
+
+#[test]
+fn globe_setup_on_fn_without_a_new_fn_key_is_refused() {
+    let mut s = connected(vec![], "globe-nofn");
+    let e = api::globe_setup(&mut s, 53, None).unwrap_err();
+    assert!(e.contains("Fn"), "{e}");
+}

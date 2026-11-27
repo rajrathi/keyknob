@@ -52,6 +52,11 @@ pub fn map_open_error(msg: &str) -> Error {
     let m = msg.to_ascii_lowercase();
     if m.contains("permission denied") || m.contains("eacces") {
         Error::PermissionDenied(msg.to_string())
+    } else if m.contains("0xe00002e2") || m.contains("not permitted") {
+        // macOS: TCC refused (keyboards need Input Monitoring)
+        Error::MacInputMonitoring(msg.to_string())
+    } else if m.contains("0xe00002c5") || m.contains("exclusive access") {
+        Error::DeviceBusy(msg.to_string())
     } else {
         Error::Hid(msg.to_string())
     }

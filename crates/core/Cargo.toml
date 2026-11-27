@@ -19,4 +19,5 @@ hex = "0.4"
 hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-hidapi = "2.6"
+# shared access on macOS: never seize the keyboard (Karabiner, the OS and Keyknob all read it)
+hidapi = { version = "2.6", features = ["macos-shared-device"] }

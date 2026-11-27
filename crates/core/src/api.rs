@@ -225,3 +225,48 @@ pub fn set_lighting<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
     s.write_led(&b).map_err(err)?;
     Ok(lighting_dto(&b))
 }
+
+/// Which keys are Globe (F16) and Fn on the Base layer; `None` when not connected.
+pub fn globe_state<T: FeatureTransport, S: Sleeper, C: Connector<T>>(s: &Session<T, S, C>) -> Option<crate::globe::GlobeState> {
+    s.layer(0).map(crate::globe::state)
+}
+
+fn run_writes<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
+    s: &mut Session<T, S, C>,
+    writes: &[crate::globe::Write],
+) -> Result<crate::globe::GlobeState, String> {
+    for w in writes {
+        s.set_action(w.layer, w.slot, w.action, false).map_err(err)?;
+    }
+    globe_state(s).ok_or_else(|| err(Error::NotConnected))
+}
+
+/// Makes `globe` send F16 (Globe via Keyknob's Karabiner rule); `fn_to` is
+/// where the firmware Fn goes when `globe` is the Fn key.
+pub fn globe_setup<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
+    s: &mut Session<T, S, C>,
+    globe: usize,
+    fn_to: Option<usize>,
+) -> Result<crate::globe::GlobeState, String> {
+    let (l0, l1) = match (s.layer(0), s.layer(1)) {
+        (Some(a), Some(b)) => (a.clone(), b.clone()),
+        _ => return Err(err(Error::NotConnected)),
+    };
+    let writes = crate::globe::plan_setup(&l0, &l1, globe, fn_to).map_err(err)?;
+    run_writes(s, &writes)
+}
+
+/// Puts the keys Globe setup changed back to how Keyknob first found them.
+pub fn globe_undo<T: FeatureTransport, S: Sleeper, C: Connector<T>>(
+    s: &mut Session<T, S, C>,
+) -> Result<crate::globe::GlobeState, String> {
+    let (l0, l1) = match (s.layer(0), s.layer(1)) {
+        (Some(a), Some(b)) => (a.clone(), b.clone()),
+        _ => return Err(err(Error::NotConnected)),
+    };
+    let (f0, f1) = match (s.factory_layer(0), s.factory_layer(1)) {
+        (Some(a), Some(b)) => (a, b),
+        _ => return Err("Keyknob has no first backup of this keyboard, so it can't tell what these keys were. Set them back on the Base and Fn tabs.".into()),
+    };
+    run_writes(s, &crate::globe::plan_undo(&l0, &l1, &f0, &f1))
+}

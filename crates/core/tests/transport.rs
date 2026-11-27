@@ -32,3 +32,13 @@ fn permission_errors_point_to_udev_rule() {
     assert!(matches!(map_open_error("open failed: EACCES"), Error::PermissionDenied(_)));
     assert!(matches!(map_open_error("other"), Error::Hid(_)));
 }
+
+#[test]
+fn macos_open_errors_say_what_to_do() {
+    let e = map_open_error("hid_open_path: failed to open IOHIDDevice from mach entry: (0xE00002E2) (iokit/common) not permitted");
+    assert!(matches!(e, Error::MacInputMonitoring(_)), "{e:?}");
+    assert!(e.to_string().contains("Input Monitoring"));
+    let e = map_open_error("hid_open_path: failed to open IOHIDDevice from mach entry: (0xE00002C5) (iokit/common) exclusive access and device already open");
+    assert!(matches!(e, Error::DeviceBusy(_)), "{e:?}");
+    assert!(e.to_string().contains("Karabiner"));
+}
