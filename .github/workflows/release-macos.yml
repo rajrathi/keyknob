@@ -1,0 +1,55 @@
+name: Release (macOS)
+
+# Push a tag like v0.1.0: builds a universal Keyknob.dmg, attaches it to a
+# GitHub release, and points Casks/keyknob.rb at it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm test
+      - run: cargo test
+      - name: Build
+        run: npx tauri build --target universal-apple-darwin --bundles dmg
+      - name: Release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          src=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          dmg="Keyknob_${version}_universal.dmg"
+          cp "$src" "$dmg"
+          sha=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
+          gh release create "$GITHUB_REF_NAME" "$dmg" --title "Keyknob $version" --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" "$dmg" --clobber
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Update the cask
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+          SHA: ${{ steps.rel.outputs.sha }}
+        run: |
+          git fetch origin main
+          git checkout main
+          sed -i '' -e "s/^  version \".*\"/  version \"${VERSION}\"/" \
+                    -e "s/^  sha256 .*/  sha256 \"${SHA}\"/" Casks/keyknob.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(cask): keyknob ${VERSION}" && git push origin main || echo "cask already up to date"
