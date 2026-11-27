@@ -55,7 +55,9 @@ quarantine so macOS opens it.
 | Each computer (Knob tab) | what the knob turns and press do | that computer only |
 
 Keep the keyboard in **Windows mode** (Fn+W) everywhere; the Mac does its own
-Command/Option swap.
+Command/Option swap. In the keyboard's Mac mode (Fn+E) the knob press doesn't
+reach the computer over Bluetooth, and the swap would follow the keyboard to
+Linux.
 
 ## First run
 
@@ -96,6 +98,8 @@ F2, etc. keys as standard function keys" in System Settings → Keyboard.
 | "Another app is holding the keyboard" | Quit Karabiner-Elements from its menu-bar icon, change the setting, start it again |
 | "macOS blocked Keyknob" / Knob tab asks for Accessibility after an update | Quit Keyknob, run `tccutil reset ListenEvent app.keyknob; tccutil reset Accessibility app.keyknob`, open Keyknob and allow again. From 0.1.2 on, releases are signed with one fixed certificate, so this is needed once (moving to 0.1.2) and not after later updates |
 | Globe key does nothing | Karabiner-Elements → EventViewer: the knob press should show `f15` (Caps Lock `caps_lock`) from the F75. Check "Keyknob: Mac key changes" is on (Complex Modifications) and "Modify events" is on for the keyboard (Devices) |
+| Works on cable and 2.4G, but not over Bluetooth | Over Bluetooth the F75 also reports itself as a mouse, and Karabiner leaves mice alone. Karabiner-Elements → Devices → "AULA-F75 5.0 KB" → turn on "Modify events". (Keyknob 0.1.3+ does this on Save and apply.) |
+| Knob press mutes instead of Globe | The keyboard is in Mac mode: switch to Windows mode with Fn+W. Or the Karabiner rule isn't reaching it (see the Bluetooth row) |
 | Command and Option are backwards | The keyboard is in Mac mode: press Fn+W |
 | Holding the knob changed the backlight | The keyboard's own long-press mode (~3 s): hold it again to leave. Use Caps Lock or Right Ctrl as Globe for long holds |
 | Globe alone doesn't open the emoji picker | System Settings → Keyboard → "Press 🌐 key to" |

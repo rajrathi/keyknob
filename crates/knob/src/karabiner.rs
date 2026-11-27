@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 pub const RULE_DESCRIPTION: &str = "Keyknob: Mac key changes for the AULA F75 Pro";
 const ASSET_FILE: &str = "keyknob.json";
 const BACKUP_FILE: &str = "karabiner.json.keyknob-backup";
+/// The F75 over Bluetooth (seen on macOS).
+const BLUETOOTH_ID: (u16, u16) = (0x3554, 0xfa07);
 pub const APP_PATH: &str = "/Applications/Karabiner-Elements.app";
 
 /// The rule for `remap`; `None` when it changes nothing.
@@ -61,6 +63,29 @@ pub fn add_rule(cfg: &mut Value, rule: Value) -> Result<(), String> {
     let rules = rules_mut(cfg)?;
     rules.retain(|r| !is_ours(r));
     rules.insert(0, rule);
+    Ok(())
+}
+
+/// Over Bluetooth the F75 reports itself as a keyboard *and* a pointing device,
+/// and Karabiner leaves pointing devices alone by default, so no rule would
+/// reach it. Adds a "modify events" entry for it, unless the profile already
+/// has a setting for that device (the user's choice wins).
+pub fn ensure_bluetooth_modified(cfg: &mut Value) -> Result<(), String> {
+    let (vendor, product) = BLUETOOTH_ID;
+    let p = selected_profile(cfg)?.as_object_mut().ok_or("karabiner.json: a profile is not an object")?;
+    let devices = p.entry("devices").or_insert_with(|| json!([]));
+    let list = devices.as_array_mut().ok_or("karabiner.json: `devices` is not a list")?;
+    let known = list.iter().any(|d| {
+        d.pointer("/identifiers/vendor_id").and_then(Value::as_u64) == Some(vendor as u64)
+            && d.pointer("/identifiers/product_id").and_then(Value::as_u64) == Some(product as u64)
+            && d.pointer("/identifiers/is_pointing_device").and_then(Value::as_bool) == Some(true)
+    });
+    if !known {
+        list.push(json!({
+            "identifiers": { "is_keyboard": true, "is_pointing_device": true, "product_id": product, "vendor_id": vendor },
+            "ignore": false
+        }));
+    }
     Ok(())
 }
 
@@ -164,6 +189,7 @@ impl Karabiner {
             std::fs::copy(self.config_path(), &backup).map_err(|e| format!("{}: {e}", backup.display()))?;
         }
         add_rule(&mut cfg, rule)?;
+        ensure_bluetooth_modified(&mut cfg)?;
         write_atomic(&self.config_path(), &serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?)
     }
 
