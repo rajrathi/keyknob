@@ -116,6 +116,10 @@ export async function renderKnob(root: HTMLElement): Promise<void> {
     invoke<string>("platform").catch(() => "linux"),
   ]);
   usePlatform(platform);
+  // macOS: Karabiner turns the knob press into Globe before Keyknob sees it
+  const pressIsGlobe =
+    platform === "macos" &&
+    (await invoke<{ remap: { globe: string[] } }>("mac_keys_get").then((d) => d.remap.globe.includes("knob_press")).catch(() => false));
   const rows = fromConfig(dto.config);
   let enabled = dto.config.enabled;
 
@@ -160,7 +164,9 @@ export async function renderKnob(root: HTMLElement): Promise<void> {
     return b;
   };
   if (press === "f15") {
-    pressMsg.textContent = "Keyknob handles the press (the keyboard sends F15). Without Keyknob running, pressing the knob does nothing.";
+    pressMsg.textContent = pressIsGlobe
+      ? "The keyboard sends F15 for the press; on this Mac, Karabiner turns it into 🌐 Globe (Mac keys tab). On other computers, Keyknob there decides what it does."
+      : "Keyknob handles the press (the keyboard sends F15). Without Keyknob running, pressing the knob does nothing.";
     pressBtns.append(pressBtn("Make the knob press plain again (mute)", "knob_press_plain"));
   } else if (press === "plain") {
     pressMsg.textContent = "The press does the keyboard's default (mute). To give it your own action, let Keyknob handle it. This changes one setting on the keyboard; you can undo it here.";
@@ -184,6 +190,12 @@ export async function renderKnob(root: HTMLElement): Promise<void> {
   const tbody = el("tbody");
   for (const r of rows) tbody.append(el("tr", {}, el("td", { textContent: ROW_LABEL[r.mod] }), cell(r, "left", dirty), cell(r, "right", dirty), cell(r, "press", dirty)));
   table.append(tbody);
+  if (pressIsGlobe) {
+    for (const s of tbody.querySelectorAll<HTMLSelectElement>("td:last-child select")) {
+      s.disabled = true;
+      s.title = "The knob press is 🌐 Globe on this Mac (Mac keys tab)";
+    }
+  }
 
   const sw = document.createElement("input");
   sw.type = "checkbox";
@@ -212,7 +224,9 @@ export async function renderKnob(root: HTMLElement): Promise<void> {
     el("h2", { textContent: "What the knob does" }),
     el("p", {
       className: "muted",
-      textContent: `Hold ${platform === "macos" ? "Shift, Control or Option" : "Shift, Ctrl or Alt"} while turning for a second set of actions. Press actions need the knob press handled by Keyknob (above).`,
+      textContent: `Saved on this computer only. Hold ${platform === "macos" ? "Shift, Control or Option" : "Shift, Ctrl or Alt"} while turning for a second set of actions. ${
+        pressIsGlobe ? "On this Mac the knob press is 🌐 Globe (Mac keys tab)." : "Press actions need the knob press handled by Keyknob (above)."
+      }`,
     }),
     table,
     el("div", { className: "row-actions" }, el("label", { className: "switch" }, sw, "Knob actions on"), save, saveMsg),

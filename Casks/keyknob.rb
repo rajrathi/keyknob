@@ -34,7 +34,8 @@ cask "keyknob" do
   ]
 
   caveats <<~EOS
-    For a real Globe (fn) key, Keyknob uses Karabiner-Elements:
+    Mac-only keys (Command/Option, Globe on the knob press or Caps Lock)
+    are applied by Karabiner-Elements:
       brew install --cask karabiner-elements
     Then open Keyknob → Mac keys tab.
 

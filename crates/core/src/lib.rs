@@ -5,7 +5,6 @@ pub mod api;
 pub mod backup;
 pub mod catalog;
 pub mod frame;
-pub mod globe;
 pub mod keyboard;
 pub mod layer;
 pub mod layout;

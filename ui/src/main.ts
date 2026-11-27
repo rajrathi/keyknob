@@ -206,7 +206,7 @@ async function init() {
       $("lighting-view").hidden = which !== "lighting";
       $("mac-view").hidden = which !== "mac";
       if (which === "mac") {
-        renderMac($("mac-view"), loadLayers).catch((e) => setStatus(false, errorText(e)));
+        renderMac($("mac-view")).catch((e) => setStatus(false, errorText(e)));
         return;
       }
       if (which === "lighting") {

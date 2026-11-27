@@ -1,4 +1,5 @@
-use keyknob_knob::karabiner::{add_rule, has_rule, remove_rule, rule, Karabiner, RULE_DESCRIPTION};
+use keyknob_knob::karabiner::{add_rule, has_rule, installed_rule, remove_rule, rule, Karabiner, RULE_DESCRIPTION};
+use keyknob_knob::macremap::{GlobeKey, MacRemap};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -23,23 +24,27 @@ fn config() -> Value {
     })
 }
 
+fn mac() -> MacRemap {
+    MacRemap { swap_command_option: true, globe: vec![GlobeKey::KnobPress], ..MacRemap::default() }
+}
+
+fn our_rule() -> Value {
+    rule(&mac()).unwrap().unwrap()
+}
+
 #[test]
-fn rule_maps_f16_to_fn_on_the_f75_only() {
-    let r = rule();
-    let m = &r["manipulators"][0];
-    assert_eq!(m["from"]["key_code"], "f16");
-    assert_eq!(m["to"][0]["key_code"], "fn");
-    assert_eq!(m["conditions"][0]["type"], "device_if");
-    let ids = m["conditions"][0]["identifiers"].as_array().unwrap();
-    assert!(ids.contains(&json!({ "vendor_id": 0x258a, "product_id": 0x010c })), "cable");
-    assert!(ids.contains(&json!({ "vendor_id": 0x3554, "product_id": 0xfa09 })), "2.4G");
+fn rule_holds_every_mac_change() {
+    let r = our_rule();
+    assert_eq!(r["description"], RULE_DESCRIPTION);
+    assert_eq!(r["manipulators"].as_array().unwrap().len(), 3);
+    assert_eq!(rule(&MacRemap::default()).unwrap(), None, "nothing to change = no rule");
 }
 
 #[test]
 fn add_goes_into_the_selected_profile_and_keeps_the_rest() {
     let mut c = config();
     assert!(!has_rule(&c));
-    add_rule(&mut c).unwrap();
+    add_rule(&mut c, our_rule()).unwrap();
     assert!(has_rule(&c));
     let rules = c["profiles"][1]["complex_modifications"]["rules"].as_array().unwrap();
     assert_eq!(rules.len(), 2);
@@ -48,15 +53,16 @@ fn add_goes_into_the_selected_profile_and_keeps_the_rest() {
     assert_eq!(c["profiles"][0]["complex_modifications"]["rules"], json!([]), "other profile untouched");
     assert_eq!(c["profiles"][1]["devices"], json!([{ "x": 1 }]));
     assert_eq!(c["global"], json!({ "show_in_menu_bar": true }));
-    // twice = still one copy
-    add_rule(&mut c).unwrap();
+    // again = replaced, not duplicated
+    add_rule(&mut c, our_rule()).unwrap();
     assert_eq!(c["profiles"][1]["complex_modifications"]["rules"].as_array().unwrap().len(), 2);
+    assert_eq!(installed_rule(&c), Some(our_rule()));
 }
 
 #[test]
 fn remove_takes_out_only_ours() {
     let mut c = config();
-    add_rule(&mut c).unwrap();
+    add_rule(&mut c, our_rule()).unwrap();
     assert!(remove_rule(&mut c));
     assert_eq!(c, config());
     assert!(!remove_rule(&mut c));
@@ -65,38 +71,46 @@ fn remove_takes_out_only_ours() {
 #[test]
 fn add_works_on_a_bare_config() {
     let mut c = json!({});
-    add_rule(&mut c).unwrap();
+    add_rule(&mut c, our_rule()).unwrap();
     assert!(has_rule(&c));
     assert_eq!(c["profiles"][0]["selected"], true);
 }
 
 #[test]
-fn install_and_remove_on_disk() {
+fn apply_and_clear_on_disk() {
     let h = home("disk");
     let k = Karabiner::for_home(&h);
-    let s = k.status(true);
-    assert!(!s.config_found && !s.rule_installed);
+    let s = k.status(true, &mac());
+    assert!(!s.config_found && !s.rule_installed && !s.rule_current);
 
     std::fs::create_dir_all(&k.dir).unwrap();
     std::fs::write(k.config_path(), serde_json::to_string(&config()).unwrap()).unwrap();
-    k.install().unwrap();
-    assert!(k.status(true).rule_installed);
+    k.apply(&mac()).unwrap();
+    let s = k.status(true, &mac());
+    assert!(s.rule_installed && s.rule_current);
     assert!(k.dir.join("assets/complex_modifications/keyknob.json").exists());
     let backup: Value = serde_json::from_str(&std::fs::read_to_string(k.dir.join("karabiner.json.keyknob-backup")).unwrap()).unwrap();
     assert_eq!(backup, config(), "backup is the file as it was before Keyknob touched it");
 
-    k.remove().unwrap();
+    // the saved changes moved on: Karabiner is out of date until applied again
+    let mut newer = mac();
+    newer.globe.push(GlobeKey::CapsLock);
+    assert!(!k.status(true, &newer).rule_current);
+
+    // nothing left to change: the rule goes away
+    k.apply(&MacRemap::default()).unwrap();
     let after: Value = serde_json::from_str(&std::fs::read_to_string(k.config_path()).unwrap()).unwrap();
     assert_eq!(after, config());
     assert!(!k.dir.join("assets/complex_modifications/keyknob.json").exists());
+    assert!(k.status(true, &MacRemap::default()).rule_current, "no rule wanted, none there");
 }
 
 #[test]
-fn install_without_a_config_creates_one() {
+fn apply_without_a_config_creates_one() {
     let h = home("fresh");
     let k = Karabiner::for_home(&h);
-    k.install().unwrap();
-    assert!(k.status(false).rule_installed);
+    k.apply(&mac()).unwrap();
+    assert!(k.status(false, &mac()).rule_current);
 }
 
 #[test]
@@ -106,9 +120,19 @@ fn unreadable_config_is_left_alone_but_the_rule_file_is_offered() {
     std::fs::create_dir_all(&k.dir).unwrap();
     let text = "// my notes\n{ \"profiles\": [] }";
     std::fs::write(k.config_path(), text).unwrap();
-    let e = k.install().unwrap_err();
+    let e = k.apply(&mac()).unwrap_err();
     assert!(e.contains("Add predefined rule"), "{e}");
     assert_eq!(std::fs::read_to_string(k.config_path()).unwrap(), text);
     assert!(k.dir.join("assets/complex_modifications/keyknob.json").exists());
-    assert!(k.status(true).problem.is_some());
+    assert!(k.status(true, &mac()).problem.is_some());
+}
+
+#[test]
+fn bad_changes_are_refused_before_touching_files() {
+    let h = home("bad");
+    let k = Karabiner::for_home(&h);
+    let mut r = mac();
+    r.globe.push(GlobeKey::KnobPress);
+    assert!(k.apply(&r).is_err());
+    assert!(!k.dir.exists());
 }

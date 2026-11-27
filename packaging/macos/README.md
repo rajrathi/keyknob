@@ -33,20 +33,30 @@ Silicon and Intel), attaches it to a GitHub release, and updates
 Keyknob is ad-hoc signed, not notarized (that needs a paid Apple developer
 account). The cask removes the download quarantine so macOS opens it.
 
+## How settings are split
+
+| Where | What | Applies on |
+|---|---|---|
+| The keyboard | Base/Fn layer keys, macros, lighting, knob press = Mute or F15 | every computer |
+| This Mac (Mac keys tab → Karabiner) | Command/Option swap, Globe keys, any other Mac-only key change | this Mac only |
+| Each computer (Knob tab) | what the knob turns and press do | that computer only |
+
+Keep the keyboard in **Windows mode** (Fn+W) everywhere; the Mac does its own
+Command/Option swap.
+
 ## First run
 
 1. **Karabiner-Elements**: open it once and allow what it asks for (its
    driver extension, and Input Monitoring for `karabiner_grabber`).
-2. **Keyknob → Mac keys tab**, with the USB-C cable plugged in:
-   - *Key to use as Globe*: **Fn** (recommended). The keyboard's own Fn
-     (lighting, Bluetooth, Mac mode) moves to **Right Ctrl**.
-   - **Write to the keyboard**.
-   - **Turn on Keyknob's Globe rule**. This adds one rule to Karabiner:
-     F16 from this keyboard (cable, 2.4G, Bluetooth IDs) becomes fn.
-3. **Command and Option**: press **Right Ctrl+E** (or Fn+E if you kept Fn).
-   The keyboard's Mac mode makes the bottom row read Control, Option,
-   Command. Right Ctrl+W goes back to Windows mode.
-4. **Keyknob → Knob tab → Allow…**: turn Keyknob on under Accessibility
+2. **Keyknob → Mac keys tab**:
+   - Tick **Swap Win and Alt**: the bottom row reads Control, Option, Command.
+   - **Globe**: tick **Knob press** (good for taps: emoji picker, input
+     source, dictation) and, for Globe+key shortcuts, **Caps Lock** or
+     **Right Ctrl**. Knob press needs one keyboard setting (the press sends
+     F15); the tab offers a button for it, with the USB-C cable plugged in.
+     On Linux the press then does what Linux's Knob tab says (Mute by default).
+   - Add any other Mac-only changes, then **Save and apply**.
+3. **Keyknob → Knob tab → Allow…**: turn Keyknob on under Accessibility
    (and Input Monitoring if macOS asks). The knob helper starts by itself a
    few seconds later.
 
@@ -72,14 +82,15 @@ F2, etc. keys as standard function keys" in System Settings → Keyboard.
 | "macOS blocked Keyknob from the keyboard" | System Settings → Privacy & Security → Input Monitoring → turn Keyknob on → Reconnect |
 | "Another app is holding the keyboard" | Quit Karabiner-Elements from its menu-bar icon, change the setting, start it again |
 | Knob tab asks for Accessibility after an update | A new build has a new signature: turn Keyknob off and on again under Accessibility |
-| Globe key does nothing | Karabiner-Elements → EventViewer: pressing the key should show `f16` from the F75. Check the rule is on (Complex Modifications) and "Modify events" is on for the keyboard (Devices) |
+| Globe key does nothing | Karabiner-Elements → EventViewer: the knob press should show `f15` (Caps Lock `caps_lock`) from the F75. Check "Keyknob: Mac key changes" is on (Complex Modifications) and "Modify events" is on for the keyboard (Devices) |
+| Command and Option are backwards | The keyboard is in Mac mode: press Fn+W |
+| Holding the knob changed the backlight | The keyboard's own long-press mode (~3 s): hold it again to leave. Use Caps Lock or Right Ctrl as Globe for long holds |
 | Globe alone doesn't open the emoji picker | System Settings → Keyboard → "Press 🌐 key to" |
 
 ## Undo everything
 
-- Keyknob → Mac keys → **Undo (put these keys back)** restores the keys from
-  Keyknob's first backup of the keyboard.
-- Keyknob → Mac keys → **Turn the rule off** removes only Keyknob's rule
-  from Karabiner (a copy of your `karabiner.json` from before Keyknob first
-  touched it is in `~/.config/karabiner/karabiner.json.keyknob-backup`).
+- Mac keys tab: untick everything and **Save and apply**: Keyknob's rule is
+  removed from Karabiner (a copy of your `karabiner.json` from before Keyknob
+  first touched it is in `~/.config/karabiner/karabiner.json.keyknob-backup`).
+- Knob tab → **Make the knob press plain again** (the press sends Mute again).
 - `brew uninstall --cask keyknob`, or delete `/Applications/Keyknob.app`.

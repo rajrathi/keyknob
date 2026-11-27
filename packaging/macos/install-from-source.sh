@@ -74,9 +74,9 @@ cat <<'EOF'
 
 Keyknob is installed. Next, in Keyknob:
 
-  1. Mac keys tab → "Write to the keyboard" (with the USB-C cable plugged in)
-  2. Mac keys tab → "Turn on Keyknob's Globe rule"
-     (open Karabiner-Elements once first and allow what it asks)
+  1. Open Karabiner-Elements once and allow what it asks
+  2. Mac keys tab: tick Swap Win and Alt and your Globe keys
+     (knob press, Caps Lock, Right Ctrl), then "Save and apply"
   3. Knob tab → "Allow…" so the knob helper can work (Accessibility)
 
 If macOS says Keyknob can't reach the keyboard, turn Keyknob on in

@@ -109,13 +109,7 @@ impl<T: FeatureTransport, S: Sleeper, C: Connector<T>> Session<T, S, C> {
         if layer >= UI_LAYERS {
             return Err(Error::BadLayer(format!("layer {layer} is not editable here")));
         }
-        self.set_action(layer, slot, Action::parse(spec)?, force)
-    }
-
-    pub fn set_action(&mut self, layer: u8, slot: usize, action: Action, force: bool) -> Result<Action, Error> {
-        if layer >= UI_LAYERS {
-            return Err(Error::BadLayer(format!("layer {layer} is not editable here")));
-        }
+        let action = Action::parse(spec)?;
         let l = self.with_kb(|kb| {
             let mut l = kb.read_layer(layer)?;
             l.set(slot, action, force)?;

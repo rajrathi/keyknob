@@ -105,3 +105,7 @@ button.danger { border-color: var(--danger); color: var(--danger); }
 .swatch[aria-pressed="true"] { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* `display` on a class would otherwise beat the `hidden` attribute (e.g. the key panel) */
 [hidden] { display: none !important; }
+.card h3 { font-size: 13px; margin: 14px 0 4px; }
+.change-rows { display: flex; flex-direction: column; gap: 6px; }
+.change-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; max-width: 620px; }
+.change-row select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); min-height: 36px; }

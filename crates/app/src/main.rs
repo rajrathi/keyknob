@@ -6,8 +6,8 @@ use keyknob_core::catalog::CatalogGroup;
 use keyknob_core::macros::Macro;
 use keyknob_core::session::{HidConnector, Session};
 use keyknob_core::transport::{HidTransport, RealSleep};
-use keyknob_core::globe::GlobeState;
 use keyknob_knob::karabiner::{Karabiner, KarabinerStatus};
+use keyknob_knob::macremap::{self, KeyName, MacRemap, FROM_KEYS, TO_KEYS};
 use keyknob_knob::rules::{self as knob_rules, KnobConfig};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -147,48 +147,44 @@ fn platform() -> &'static str {
     std::env::consts::OS
 }
 
-#[tauri::command]
-async fn globe_state(state: State<'_, AppState>) -> Result<Option<GlobeState>, String> {
-    on_board(&state, |s| api::globe_state(s)).await
-}
-
-#[tauri::command]
-async fn globe_setup(state: State<'_, AppState>, globe: usize, fn_to: Option<usize>) -> Result<GlobeState, String> {
-    on_board(&state, move |s| api::globe_setup(s, globe, fn_to)).await?
-}
-
-#[tauri::command]
-async fn globe_undo(state: State<'_, AppState>) -> Result<GlobeState, String> {
-    on_board(&state, api::globe_undo).await?
-}
-
 fn karabiner() -> Result<Karabiner, String> {
     dirs::home_dir().map(|h| Karabiner::for_home(&h)).ok_or_else(|| "can't find your home folder".to_string())
 }
 
-#[tauri::command]
-fn karabiner_status() -> Result<KarabinerStatus, String> {
-    Ok(karabiner()?.status(keyknob_knob::karabiner::app_installed()))
+/// Mac-only key changes: stored on this Mac, applied through Karabiner.
+struct MacKeysPath(PathBuf);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MacKeysDto {
+    remap: MacRemap,
+    warning: Option<String>,
+    from_keys: &'static [KeyName],
+    to_keys: &'static [KeyName],
+    karabiner: KarabinerStatus,
+}
+
+fn mac_keys_dto(remap: MacRemap, warning: Option<String>) -> Result<MacKeysDto, String> {
+    let karabiner = karabiner()?.status(keyknob_knob::karabiner::app_installed(), &remap);
+    Ok(MacKeysDto { remap, warning, from_keys: FROM_KEYS, to_keys: TO_KEYS, karabiner })
 }
 
 #[tauri::command]
-fn karabiner_install() -> Result<KarabinerStatus, String> {
-    let k = karabiner()?;
-    k.install()?;
-    Ok(k.status(keyknob_knob::karabiner::app_installed()))
+fn mac_keys_get(path: State<MacKeysPath>) -> Result<MacKeysDto, String> {
+    let (remap, warning) = macremap::load(&path.0);
+    mac_keys_dto(remap, warning)
 }
 
+/// Saves the Mac key changes and makes Karabiner do exactly them.
 #[tauri::command]
-fn karabiner_remove() -> Result<KarabinerStatus, String> {
-    let k = karabiner()?;
-    k.remove()?;
-    Ok(k.status(keyknob_knob::karabiner::app_installed()))
-}
-
-/// The rule file, for copying to a Mac by hand.
-#[tauri::command]
-fn karabiner_rule() -> String {
-    serde_json::to_string_pretty(&keyknob_knob::karabiner::asset()).unwrap_or_default()
+fn mac_keys_save(path: State<MacKeysPath>, remap: MacRemap) -> Result<MacKeysDto, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Mac key changes are made in Keyknob on the Mac: they're stored there, not in the keyboard.".into());
+    }
+    remap.pairs()?;
+    remap.save(&path.0)?;
+    karabiner()?.apply(&remap)?;
+    mac_keys_dto(remap, None)
 }
 
 /// Opens one of a fixed set of pages or settings panes (never an arbitrary URL).
@@ -288,7 +284,8 @@ fn main() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     let backup_dir = dirs::data_dir().unwrap_or_else(|| ".".into()).join("keyknob");
-    let knob_path = dirs::config_dir().unwrap_or_else(|| ".".into()).join("keyknob").join("knob.json");
+    let config_dir = dirs::config_dir().unwrap_or_else(|| ".".into()).join("keyknob");
+    let knob_path = config_dir.join("knob.json");
     let (knob_config, warning) = knob_rules::load(&knob_path);
     let enabled = knob_config.enabled;
     let config = Arc::new(RwLock::new(knob_config));
@@ -303,6 +300,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState(Arc::new(Mutex::new(Session::new(HidConnector, real_sleep, backup_dir)))))
         .manage(knob)
+        .manage(MacKeysPath(config_dir.join("mac-keys.json")))
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Keyknob", true, None::<&str>)?;
             let toggle = CheckMenuItem::with_id(app, "knob", "Knob actions", true, enabled, None::<&str>)?;
@@ -349,13 +347,8 @@ fn main() {
             get_lighting,
             set_lighting,
             platform,
-            globe_state,
-            globe_setup,
-            globe_undo,
-            karabiner_status,
-            karabiner_install,
-            karabiner_remove,
-            karabiner_rule,
+            mac_keys_get,
+            mac_keys_save,
             open_link,
             request_permissions
         ])

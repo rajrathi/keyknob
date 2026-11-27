@@ -6,6 +6,7 @@ pub mod runner;
 pub mod hub;
 pub mod karabiner;
 pub mod machub;
+pub mod macremap;
 pub mod mackeys;
 pub mod keys;
 #[cfg(target_os = "linux")]

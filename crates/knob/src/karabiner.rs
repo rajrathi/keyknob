@@ -1,44 +1,35 @@
-//! The Karabiner-Elements rule that turns the F75's F16 into a real fn/Globe
-//! key on macOS. Karabiner (15.1+) sends keys through a virtual keyboard that
-//! macOS treats as an Apple keyboard, which is the only way a third-party
-//! keyboard gets the genuine Globe key.
+//! Writes the Mac-only key changes (`macremap`) into Karabiner-Elements as one
+//! rule. Karabiner (15.1+) sends keys through a virtual keyboard that macOS
+//! treats as an Apple keyboard, which is the only way a third-party keyboard
+//! gets the genuine Globe key.
 //!
 //! Only Keyknob's own rule is ever added or removed; everything else in
 //! `karabiner.json` is kept as it was.
 
-use crate::hub::KNOWN_IDS;
+use crate::macremap::MacRemap;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const RULE_DESCRIPTION: &str = "Keyknob: F16 on the AULA F75 Pro is the Globe (fn) key";
+pub const RULE_DESCRIPTION: &str = "Keyknob: Mac key changes for the AULA F75 Pro";
 const ASSET_FILE: &str = "keyknob.json";
 const BACKUP_FILE: &str = "karabiner.json.keyknob-backup";
 pub const APP_PATH: &str = "/Applications/Karabiner-Elements.app";
 
-pub fn rule() -> Value {
-    let ids: Vec<Value> = KNOWN_IDS
-        .iter()
-        .map(|(v, p)| json!({ "vendor_id": v, "product_id": p }))
-        .collect();
-    json!({
-        "description": RULE_DESCRIPTION,
-        "manipulators": [{
-            "type": "basic",
-            "from": { "key_code": "f16", "modifiers": { "optional": ["any"] } },
-            "to": [{ "key_code": "fn" }],
-            "conditions": [{ "type": "device_if", "identifiers": ids }]
-        }]
-    })
+/// The rule for `remap`; `None` when it changes nothing.
+pub fn rule(remap: &MacRemap) -> Result<Option<Value>, String> {
+    let ms = remap.manipulators()?;
+    Ok((!ms.is_empty()).then(|| json!({ "description": RULE_DESCRIPTION, "manipulators": ms })))
 }
 
 /// The file Karabiner lists under Complex Modifications → Add predefined rule.
-pub fn asset() -> Value {
-    json!({ "title": "Keyknob (AULA F75 Pro)", "rules": [rule()] })
+pub fn asset(rule: &Value) -> Value {
+    json!({ "title": "Keyknob (AULA F75 Pro)", "rules": [rule] })
 }
 
+/// Any rule Keyknob wrote (all start with "Keyknob:").
 fn is_ours(r: &Value) -> bool {
-    r.get("description").and_then(Value::as_str) == Some(RULE_DESCRIPTION)
+    r.get("description").and_then(Value::as_str).is_some_and(|d| d.starts_with("Keyknob:"))
 }
 
 fn selected_profile(cfg: &mut Value) -> Result<&mut Value, String> {
@@ -65,12 +56,18 @@ pub fn has_rule(cfg: &Value) -> bool {
     rules_mut(&mut c).map(|r| r.iter().any(is_ours)).unwrap_or(false)
 }
 
-/// Adds (or refreshes) Keyknob's rule at the top of the selected profile.
-pub fn add_rule(cfg: &mut Value) -> Result<(), String> {
+/// Puts `rule` at the top of the selected profile, replacing Keyknob's old one.
+pub fn add_rule(cfg: &mut Value, rule: Value) -> Result<(), String> {
     let rules = rules_mut(cfg)?;
     rules.retain(|r| !is_ours(r));
-    rules.insert(0, rule());
+    rules.insert(0, rule);
     Ok(())
+}
+
+/// Keyknob's rule in the selected profile, if any.
+pub fn installed_rule(cfg: &Value) -> Option<Value> {
+    let mut c = cfg.clone();
+    rules_mut(&mut c).ok()?.iter().find(|r| is_ours(r)).cloned()
 }
 
 /// Removes Keyknob's rule from every profile. Returns whether anything changed.
@@ -96,6 +93,8 @@ pub struct KarabinerStatus {
     /// `karabiner.json` exists (Karabiner has been opened at least once).
     pub config_found: bool,
     pub rule_installed: bool,
+    /// The rule in Karabiner matches the saved Mac key changes.
+    pub rule_current: bool,
     /// Why the status couldn't be read fully, if it couldn't.
     pub problem: Option<String>,
 }
@@ -131,24 +130,32 @@ impl Karabiner {
         }
     }
 
-    pub fn status(&self, app_installed: bool) -> KarabinerStatus {
+    /// `remap` = the saved Mac key changes, to tell whether Karabiner is up to date.
+    pub fn status(&self, app_installed: bool, remap: &MacRemap) -> KarabinerStatus {
+        let want = rule(remap).ok().flatten();
         match self.read() {
-            Ok(cfg) => KarabinerStatus {
-                app_installed,
-                config_found: cfg.is_some(),
-                rule_installed: cfg.as_ref().is_some_and(has_rule),
-                problem: None,
-            },
-            Err(e) => KarabinerStatus { app_installed, config_found: true, rule_installed: false, problem: Some(e) },
+            Ok(cfg) => {
+                let have = cfg.as_ref().and_then(installed_rule);
+                KarabinerStatus {
+                    app_installed,
+                    config_found: cfg.is_some(),
+                    rule_installed: have.is_some(),
+                    rule_current: have == want,
+                    problem: None,
+                }
+            }
+            Err(e) => KarabinerStatus { app_installed, config_found: true, rule_installed: false, rule_current: false, problem: Some(e) },
         }
     }
 
-    /// Drops the predefined-rule file and turns the rule on in the selected
-    /// profile. Karabiner notices the change by itself.
-    pub fn install(&self) -> Result<(), String> {
+    /// Makes Karabiner do exactly `remap`: writes the predefined-rule file and
+    /// the rule in the selected profile, or removes both when `remap` changes
+    /// nothing. Karabiner notices the change by itself.
+    pub fn apply(&self, remap: &MacRemap) -> Result<(), String> {
+        let Some(rule) = rule(remap)? else { return self.remove() };
         let assets = self.dir.join("assets").join("complex_modifications");
         std::fs::create_dir_all(&assets).map_err(|e| format!("{}: {e}", assets.display()))?;
-        let body = serde_json::to_string_pretty(&asset()).map_err(|e| e.to_string())?;
+        let body = serde_json::to_string_pretty(&asset(&rule)).map_err(|e| e.to_string())?;
         write_atomic(&assets.join(ASSET_FILE), &body)?;
 
         let mut cfg = self.read()?.unwrap_or_else(|| json!({ "profiles": [] }));
@@ -156,7 +163,7 @@ impl Karabiner {
         if self.config_path().exists() && !backup.exists() {
             std::fs::copy(self.config_path(), &backup).map_err(|e| format!("{}: {e}", backup.display()))?;
         }
-        add_rule(&mut cfg)?;
+        add_rule(&mut cfg, rule)?;
         write_atomic(&self.config_path(), &serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?)
     }
 
