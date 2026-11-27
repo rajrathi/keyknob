@@ -18,17 +18,26 @@ The script installs Rust and Node with Homebrew if they're missing, builds
 Keyknob, puts it in `/Applications`, installs Karabiner-Elements if it's
 missing (`--no-karabiner` to skip), and opens Keyknob. Run it again to update.
 
-### Option B: Homebrew cask (once the repository is on GitHub)
+### Option B: Homebrew
 
 ```sh
-brew tap kyokulabs/keyknob https://github.com/kyokulabs/keyknob
-brew install --cask keyknob karabiner-elements
+brew install --cask rajrathi/keyknob/keyknob karabiner-elements
 ```
 
-To publish a version, push a tag (`git tag v0.1.0 && git push --tags`).
+The cask lives in the tap repository
+[rajrathi/homebrew-keyknob](https://github.com/rajrathi/homebrew-keyknob).
+
+To publish a version, push a tag (`git tag v0.2.0 && git push origin v0.2.0`).
 `.github/workflows/release-macos.yml` builds a universal `.dmg` (Apple
-Silicon and Intel), attaches it to a GitHub release, and updates
-`Casks/keyknob.rb` with the new version and checksum.
+Silicon and Intel) and attaches it to a GitHub release (a pre-release when
+the tagged commit isn't on `main`). Then point the cask at it:
+
+```sh
+./packaging/macos/bump-cask.sh 0.2.0
+```
+
+(With a `TAP_TOKEN` secret, a token that can push to the tap repository, the
+release workflow does this step itself.)
 
 Keyknob is ad-hoc signed, not notarized (that needs a paid Apple developer
 account). The cask removes the download quarantine so macOS opens it.
