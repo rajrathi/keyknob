@@ -142,6 +142,21 @@ async fn set_lighting(state: State<'_, AppState>, change: api::LightingChange) -
 }
 
 /// "linux", "macos" or "windows": the UI words some things per OS.
+/// Running apps the Knob tab can add rules for (macOS only; empty elsewhere).
+#[tauri::command]
+fn knob_running_apps() -> Vec<keyknob_knob::status::RunningApp> {
+    #[cfg(target_os = "macos")]
+    return keyknob_knob::macos::apps::running_apps();
+    #[cfg(not(target_os = "macos"))]
+    return vec![];
+}
+
+/// Never quit with Keyknob's own ⌘ held (the knob's app switcher).
+fn release_keys() {
+    #[cfg(target_os = "macos")]
+    keyknob_knob::macos::release_keys();
+}
+
 #[tauri::command]
 fn platform() -> &'static str {
     std::env::consts::OS
@@ -318,7 +333,10 @@ fn main() {
                     c.enabled = !c.enabled;
                     let _ = save_knob(app, &knob, c);
                 }
-                "quit" => app.exit(0),
+                "quit" => {
+                    release_keys();
+                    app.exit(0)
+                }
                 _ => {}
             })
             .build(app)?;
@@ -341,6 +359,7 @@ fn main() {
             knob_press_state,
             knob_press_setup,
             knob_press_plain,
+            knob_running_apps,
             get_macros,
             save_macros,
             macro_from_text,
@@ -362,6 +381,7 @@ fn main() {
             // macOS: clicking the Dock icon brings the window back
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(_app),
+            RunEvent::Exit => release_keys(),
             _ => {}
         });
 }

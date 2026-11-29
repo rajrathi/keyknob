@@ -22,3 +22,11 @@ impl BackendHandle {
         self.status.lock().map(|s| s.clone()).unwrap_or_default()
     }
 }
+
+/// An app the knob can have its own rules for (macOS: a running regular app).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningApp {
+    pub bundle_id: String,
+    pub name: String,
+}

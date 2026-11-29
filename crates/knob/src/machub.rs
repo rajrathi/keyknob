@@ -63,12 +63,12 @@ impl<O: Output> MacHub<O> {
         self.runner.set_app(app);
     }
 
+    /// Runs `f` and hands its keys to the output while still holding the
+    /// lock, so the output thread's timeouts can't slip in between.
     fn with_switcher(&mut self, f: impl FnOnce(&mut Switcher) -> Vec<SwitchOut>) {
-        let outs = match self.switcher.lock() {
-            Ok(mut s) => f(&mut s),
-            Err(e) => f(&mut e.into_inner()),
-        };
-        for o in outs {
+        let sw = self.switcher.clone();
+        let mut guard = sw.lock().unwrap_or_else(|e| e.into_inner());
+        for o in f(&mut guard) {
             self.out.switch(o);
         }
     }

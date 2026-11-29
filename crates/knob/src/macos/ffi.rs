@@ -44,6 +44,7 @@ pub const kCGEventTapOptionDefault: u32 = 0;
 // CGEventType
 pub const kCGEventKeyDown: u32 = 10;
 pub const kCGEventKeyUp: u32 = 11;
+pub const kCGEventFlagsChanged: u32 = 12;
 pub const kCGEventTapDisabledByTimeout: u32 = 0xffff_fffe;
 pub const kCGEventTapDisabledByUserInput: u32 = 0xffff_ffff;
 // CGEventField
@@ -90,6 +91,8 @@ extern "C" {
     pub fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
     pub fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
     pub fn CGEventSetFlags(event: CGEventRef, flags: u64);
+    pub fn CGEventGetFlags(event: CGEventRef) -> u64;
+    pub fn CGEventSetType(event: CGEventRef, etype: u32);
     pub fn CGEventSourceFlagsState(state: i32) -> u64;
     pub fn CGEventCreateKeyboardEvent(source: *const c_void, keycode: u16, down: bool) -> CGEventRef;
     pub fn CGEventKeyboardSetUnicodeString(event: CGEventRef, len: std::ffi::c_ulong, s: *const u16);

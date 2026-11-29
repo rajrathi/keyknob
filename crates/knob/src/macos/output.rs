@@ -4,11 +4,12 @@
 use super::ffi::*;
 use crate::action::{KnobAction, MediaKey};
 use crate::mackeys::{
-    aux_modifier_flags, combo, encode_aux, FLAG_COMMAND, FLAG_CONTROL, FLAG_FN, FLAG_NUMPAD, KVK_LEFT, KVK_RIGHT, NX_BRIGHTNESS_DOWN, NX_BRIGHTNESS_UP, NX_MUTE, NX_NEXT, NX_PLAY,
+    aux_modifier_flags, combo, encode_aux, FLAG_COMMAND, FLAG_CONTROL, FLAG_FN, FLAG_NUMPAD, FLAG_SHIFT, KVK_COMMAND, KVK_LEFT, KVK_RIGHT, KVK_TAB, NX_BRIGHTNESS_DOWN, NX_BRIGHTNESS_UP, NX_MUTE, NX_NEXT, NX_PLAY,
     NX_PREVIOUS, NX_SOUND_DOWN, NX_SOUND_UP, OWN_EVENT_TAG, SUBTYPE_AUX_CONTROL,
 };
 use crate::rules::KnobEvent;
 use crate::runner::Output;
+use crate::switcher::SwitchOut;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
@@ -74,6 +75,18 @@ impl MacOutput {
         }
     }
 
+    /// A modifier key change, sent the way a real modifier is (flags-changed).
+    fn modifier(&mut self, keycode: u16, down: bool, flags: u64) {
+        unsafe {
+            let e = CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down);
+            if !e.is_null() {
+                CGEventSetType(e, kCGEventFlagsChanged);
+                CGEventSetFlags(e, flags);
+            }
+            post(e);
+        }
+    }
+
     fn chord(&mut self, mod_keys: &[u16], key: Option<u16>, flags: u64) {
         for &m in mod_keys {
             self.key(m, true, flags);
@@ -110,6 +123,18 @@ impl MacOutput {
 }
 
 impl Output for MacOutput {
+    fn switch(&mut self, o: SwitchOut) {
+        match o {
+            SwitchOut::CmdDown => self.modifier(KVK_COMMAND, true, FLAG_COMMAND),
+            SwitchOut::Tab { shift } => {
+                let flags = FLAG_COMMAND | if shift { FLAG_SHIFT } else { 0 };
+                self.key(KVK_TAB, true, flags);
+                self.key(KVK_TAB, false, flags);
+            }
+            SwitchOut::CmdUp => self.modifier(KVK_COMMAND, false, 0),
+        }
+    }
+
     fn run(&mut self, a: &KnobAction, _ev: KnobEvent) {
         match a {
             // the switcher is driven by MacHub (SwitchOut), not run as an action
