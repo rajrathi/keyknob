@@ -196,3 +196,17 @@ fn set_app_selects_app_rule() {
     h.handle(aux(NX_SOUND_UP, true, false), 0, t());
     assert_eq!(h.output().0, vec![(KnobAction::Zoom(-1), KnobEvent::Left), (KnobAction::Scroll { dx: 0, dy: -1 }, KnobEvent::Right)]);
 }
+
+#[test]
+fn reopening_right_after_a_timeout_holds_cmd_again() {
+    let shared = sw();
+    let mut h = MacHub::new(apps_cfg(), Rec::default(), shared.clone());
+    h.handle(aux(NX_SOUND_UP, true, false), FLAG_CONTROL, t());
+    h.handle(aux(NX_SOUND_UP, false, false), FLAG_CONTROL, t());
+    // the output thread closes it (cap) while ⌃ is still down; ⌘ up not posted yet
+    let far = t() + std::time::Duration::from_secs(11);
+    assert_eq!(shared.lock().unwrap().tick(far, Mods { ctrl: true, ..Mods::default() }), vec![SwitchOut::CmdUp]);
+    // next turn: flags still show Keyknob's ⌘
+    h.handle(aux(NX_SOUND_UP, true, false), FLAG_CONTROL | FLAG_COMMAND, t());
+    assert_eq!(&h.output().1[2..], &[SwitchOut::CmdDown, SwitchOut::Tab { shift: false }]);
+}

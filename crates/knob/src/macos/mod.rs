@@ -15,7 +15,7 @@ use crate::machub::{MacEvent, MacHub, Verdict};
 use crate::rules::KnobConfig;
 use crate::runner::{ChannelOutput, Job, Output};
 use crate::status::{BackendHandle, BackendStatus};
-use crate::switcher::Switcher;
+use crate::switcher::{SwitchOut, Switcher};
 use ffi::*;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
@@ -33,11 +33,13 @@ fn switcher() -> Arc<Mutex<Switcher>> {
 
 /// Lets go of Keyknob's own ⌘ if the app switcher is open. Call before quitting.
 pub fn release_keys() {
-    let outs = switcher().lock().map(|mut s| s.close()).unwrap_or_default();
+    let sw = switcher();
+    let mut guard = sw.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = MacOutput::new();
-    for o in outs {
+    for o in guard.close() {
         out.switch(o);
     }
+    guard.cmd_up_posted(Instant::now());
 }
 
 const ATTACHED: &str = "Volume keys and F15 from any keyboard (macOS can't tell keyboards apart)";
@@ -195,13 +197,21 @@ fn run(config: Arc<RwLock<KnobConfig>>, st: Arc<Mutex<BackendStatus>>) {
             loop {
                 match rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(Job::Run(a, ev)) => out.run(&a, ev),
-                    Ok(Job::Switch(o)) => out.switch(o),
-                    // idle: let the switcher time out; its keys queue behind
-                    // anything the tap already sent (sent under the same lock)
+                    Ok(Job::Switch(o)) => {
+                        out.switch(o);
+                        if o == SwitchOut::CmdUp {
+                            worker_sw.lock().unwrap_or_else(|e| e.into_inner()).cmd_up_posted(Instant::now());
+                        }
+                    }
+                    // idle: let the switcher time out or notice a released
+                    // modifier; its keys queue behind anything the tap already
+                    // sent (sent under the same lock)
                     Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let flags = unsafe { CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) };
+                        let [shift, ctrl, alt, win] = crate::mackeys::held(flags);
                         let guard = worker_sw.lock();
                         let mut guard = guard.unwrap_or_else(|e| e.into_inner());
-                        for o in guard.tick(Instant::now()) {
+                        for o in guard.tick(Instant::now(), crate::rules::Mods { shift, ctrl, alt, win }) {
                             let _ = ticks.send(Job::Switch(o));
                         }
                     }

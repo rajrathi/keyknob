@@ -6,7 +6,7 @@
 //! keyboard count as knob turns (as on Windows).
 
 use crate::action::KnobAction;
-use crate::mackeys::{held, KVK_F15, NX_SOUND_DOWN, NX_SOUND_UP};
+use crate::mackeys::{held, FLAG_COMMAND, KVK_F15, NX_SOUND_DOWN, NX_SOUND_UP};
 use crate::rules::{KnobConfig, KnobEvent, Mods};
 use crate::runner::{Decision, InputEvent, ModKey, Output, Runner};
 use crate::switcher::{SwitchOut, Switcher};
@@ -114,21 +114,28 @@ impl<O: Output> MacHub<O> {
                 };
                 match (down, repeat) {
                     (true, false) => {
+                        let sw = self.switcher.clone();
+                        let mut guard = sw.lock().unwrap_or_else(|e| e.into_inner());
+                        // Keyknob's own ⌘ isn't the user's: keep it out of the rule lookup
+                        let flags = if guard.own_cmd_showing(now) { flags & !FLAG_COMMAND } else { flags };
                         self.sync_mods(flags);
                         // the switcher comes before the rules: while it's open
                         // Keyknob's own ⌘ is in `flags`, and any turn steps it
-                        let step = if self.switcher_open() {
-                            Some(turn == KnobEvent::Right)
-                        } else if let KnobAction::Apps { next } = self.runner.action_for(turn) {
-                            Some(next)
-                        } else {
-                            None
+                        // decide and step under one lock, so the output
+                        // thread can't close it in between
+                        let apps = match self.runner.action_for(turn) {
+                            KnobAction::Apps { next } => Some(next),
+                            _ => None,
                         };
+                        let step = if guard.is_open() { Some(turn == KnobEvent::Right) } else { apps };
                         if let Some(next) = step {
-                            self.with_switcher(|s| s.step(next, mods_of(flags), now));
+                            for o in guard.step(next, mods_of(flags), now) {
+                                self.out.switch(o);
+                            }
                             self.swallowed.insert(key);
                             return Verdict::Drop;
                         }
+                        drop(guard);
                         if self.runner.handle(InputEvent::Knob(turn), &mut self.out) == Decision::Swallow {
                             self.swallowed.insert(key);
                             Verdict::Drop
@@ -159,7 +166,8 @@ impl<O: Output> MacHub<O> {
                         // a press while switching picks the app, nothing else
                         self.with_switcher(|s| s.close());
                     } else {
-                        self.sync_mods(flags);
+                        let own = self.switcher.lock().map(|s| s.own_cmd_showing(now)).unwrap_or(false);
+                        self.sync_mods(if own { flags & !FLAG_COMMAND } else { flags });
                         self.runner.handle(InputEvent::Knob(KnobEvent::Press), &mut self.out);
                     }
                 }
