@@ -75,6 +75,28 @@ Linux.
    (and Input Monitoring if macOS asks). The knob helper starts by itself a
    few seconds later.
 
+## Knob: Spaces, app switcher, per-app actions (0.2.0)
+
+Keyknob → **Knob** tab. Each row says what the knob does while you hold a key
+(Normal, ⇧, ⌃, ⌥, ⌘); any row can use these:
+
+- **Space left / Space right**: moves one Space. Uses the Mac's own ⌃← / ⌃→
+  shortcuts, so keep them on in System Settings › Keyboard › Keyboard
+  Shortcuts › Mission Control ("Move left/right a space").
+- **Previous / Next app (⌘Tab)**: the app switcher. It picks the app when you
+  let go of the key you're holding, or about 0.8 s after the last turn if you
+  aren't holding one; pressing the knob also picks.
+- **Actions for:** pick an app (or **Add an app…** from the running ones) to
+  give it its own actions. Cells left on "Same as All apps" follow All apps.
+
+Checks:
+
+- [ ] ⌃ row = Space left / right: ⌃ + turn moves between Spaces.
+- [ ] ⌘ row = Previous / Next app: hold ⌘, turn, let go of ⌘ → that app comes forward.
+- [ ] ⌥ (or Normal) row = app switcher: turn and stop → picks after ~0.8 s; turn then press → picks at once.
+- [ ] Per-app: add Safari, set its Normal turns to Scroll; the knob scrolls in Safari and changes volume elsewhere.
+- [ ] After each test, type a few letters: nothing behaves as if ⌘ were still held.
+
 ## Why Karabiner?
 
 macOS only treats the Globe key as Globe when it comes from an Apple
