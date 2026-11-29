@@ -3,6 +3,7 @@
 pub mod action;
 pub mod rules;
 pub mod runner;
+pub mod switcher;
 pub mod hub;
 pub mod karabiner;
 pub mod machub;
