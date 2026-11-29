@@ -103,7 +103,8 @@ impl UinputOutput {
 impl Output for UinputOutput {
     fn run(&mut self, a: &KnobAction, _ev: KnobEvent) {
         match a {
-            KnobAction::Native | KnobAction::Nothing => {}
+            // Spaces and the app switcher are macOS-only for now
+            KnobAction::Native | KnobAction::Nothing | KnobAction::Space { .. } | KnobAction::Apps { .. } => {}
             KnobAction::Volume(n) => {
                 let (a, k) = if *n > 0 { (SysAction::VolumeUp, KEY_VOLUMEUP) } else { (SysAction::VolumeDown, KEY_VOLUMEDOWN) };
                 self.system(a, k, n.unsigned_abs() as u32)

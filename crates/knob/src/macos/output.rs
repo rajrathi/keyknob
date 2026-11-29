@@ -4,7 +4,7 @@
 use super::ffi::*;
 use crate::action::{KnobAction, MediaKey};
 use crate::mackeys::{
-    aux_modifier_flags, combo, encode_aux, FLAG_COMMAND, NX_BRIGHTNESS_DOWN, NX_BRIGHTNESS_UP, NX_MUTE, NX_NEXT, NX_PLAY,
+    aux_modifier_flags, combo, encode_aux, FLAG_COMMAND, FLAG_CONTROL, FLAG_FN, FLAG_NUMPAD, KVK_LEFT, KVK_RIGHT, NX_BRIGHTNESS_DOWN, NX_BRIGHTNESS_UP, NX_MUTE, NX_NEXT, NX_PLAY,
     NX_PREVIOUS, NX_SOUND_DOWN, NX_SOUND_UP, OWN_EVENT_TAG, SUBTYPE_AUX_CONTROL,
 };
 use crate::rules::KnobEvent;
@@ -112,7 +112,14 @@ impl MacOutput {
 impl Output for MacOutput {
     fn run(&mut self, a: &KnobAction, _ev: KnobEvent) {
         match a {
-            KnobAction::Native | KnobAction::Nothing => {}
+            // the switcher is driven by MacHub (SwitchOut), not run as an action
+            KnobAction::Native | KnobAction::Nothing | KnobAction::Apps { .. } => {}
+            KnobAction::Space { right } => {
+                let k = if *right { KVK_RIGHT } else { KVK_LEFT };
+                let flags = FLAG_CONTROL | FLAG_FN | FLAG_NUMPAD;
+                self.key(k, true, flags);
+                self.key(k, false, flags);
+            }
             KnobAction::Volume(n) => self.aux(if *n > 0 { NX_SOUND_UP } else { NX_SOUND_DOWN }, n.unsigned_abs() as u32),
             KnobAction::Mute => self.aux(NX_MUTE, 1),
             KnobAction::Brightness(n) => {

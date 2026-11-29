@@ -27,6 +27,10 @@ pub enum KnobAction {
     Text(String),
     Run(String),
     Nothing,
+    /// One Space left / right (macOS ⌃← / ⌃→).
+    Space { right: bool },
+    /// One step in the app switcher (macOS ⌘Tab / ⌘⇧Tab).
+    Apps { next: bool },
 }
 
 fn signed_step(s: &str, what: &str) -> Result<i8, String> {
@@ -93,6 +97,16 @@ impl KnobAction {
                 KeyAction::parse(&format!("key:{k}")).map_err(|e| e.to_string())?;
                 KnobAction::Keys(k)
             }
+            "space" => match arg {
+                "left" => KnobAction::Space { right: false },
+                "right" => KnobAction::Space { right: true },
+                a => return Err(format!("space must be left or right, got `{a}`")),
+            },
+            "apps" => match arg {
+                "next" => KnobAction::Apps { next: true },
+                "prev" => KnobAction::Apps { next: false },
+                a => return Err(format!("apps must be next or prev, got `{a}`")),
+            },
             "text" => KnobAction::Text(need_arg("text")?),
             "run" => KnobAction::Run(need_arg("run")?),
             "" => return Err("empty knob action".into()),
@@ -127,6 +141,8 @@ impl KnobAction {
             KnobAction::Text(t) => format!("text:{t}"),
             KnobAction::Run(c) => format!("run:{c}"),
             KnobAction::Nothing => "nothing".into(),
+            KnobAction::Space { right } => if *right { "space:right" } else { "space:left" }.into(),
+            KnobAction::Apps { next } => if *next { "apps:next" } else { "apps:prev" }.into(),
         }
     }
 
@@ -158,6 +174,8 @@ impl KnobAction {
             KnobAction::Text(t) => format!("Type “{t}”"),
             KnobAction::Run(c) => format!("Run `{c}`"),
             KnobAction::Nothing => "Nothing".into(),
+            KnobAction::Space { right } => if *right { "Space right" } else { "Space left" }.into(),
+            KnobAction::Apps { next } => if *next { "Next app" } else { "Previous app" }.into(),
         }
     }
 }

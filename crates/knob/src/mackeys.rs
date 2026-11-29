@@ -25,6 +25,14 @@ pub const FLAG_SHIFT: u64 = 0x0002_0000;
 pub const FLAG_CONTROL: u64 = 0x0004_0000;
 pub const FLAG_OPTION: u64 = 0x0008_0000;
 pub const FLAG_COMMAND: u64 = 0x0010_0000;
+/// Carried by real arrow keys; Mission Control's ⌃←/⌃→ need them too.
+pub const FLAG_NUMPAD: u64 = 0x0020_0000;
+pub const FLAG_FN: u64 = 0x0080_0000;
+
+pub const KVK_LEFT: u16 = 0x7b;
+pub const KVK_RIGHT: u16 = 0x7c;
+pub const KVK_COMMAND: u16 = 0x37;
+pub const KVK_TAB: u16 = 0x30;
 
 /// Marks events Keyknob posts, so its own tap lets them through ("KKNB").
 pub const OWN_EVENT_TAG: i64 = 0x4b4b_4e42;

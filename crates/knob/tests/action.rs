@@ -46,3 +46,19 @@ fn describe_reads_well() {
     assert_eq!(KnobAction::parse("keys:ctrl+tab").unwrap().describe(), "Ctrl+Tab");
     assert_eq!(KnobAction::Native.describe(), "Normal (volume / mute)");
 }
+
+#[test]
+fn space_and_apps_round_trip() {
+    for (spec, a, d) in [
+        ("space:left", KnobAction::Space { right: false }, "Space left"),
+        ("space:right", KnobAction::Space { right: true }, "Space right"),
+        ("apps:prev", KnobAction::Apps { next: false }, "Previous app"),
+        ("apps:next", KnobAction::Apps { next: true }, "Next app"),
+    ] {
+        assert_eq!(KnobAction::parse(spec).unwrap(), a);
+        assert_eq!(a.to_spec(), spec);
+        assert_eq!(a.describe(), d);
+    }
+    assert!(KnobAction::parse("space:up").is_err());
+    assert!(KnobAction::parse("apps:").is_err());
+}
