@@ -15,7 +15,7 @@ impl Output for Rec {
 
 fn rule(mods: Mods, l: &str, r: &str, p: &str) -> Rule {
     let a = |s: &str| KnobAction::parse(s).unwrap();
-    Rule { app: "*".into(), mods, left: a(l), right: a(r), press: a(p) }
+    Rule { app: "*".into(), mods, left: Some(a(l)), right: Some(a(r)), press: Some(a(p)) }
 }
 fn scroll_cfg() -> KnobConfig {
     KnobConfig {

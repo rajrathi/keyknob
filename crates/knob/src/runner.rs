@@ -37,11 +37,28 @@ pub trait Output {
 pub struct Runner {
     config: KnobConfig,
     held: [bool; 8],
+    /// Frontmost app id (`""` = unknown / not tracked on this OS).
+    app: String,
 }
 
 impl Runner {
     pub fn new(config: KnobConfig) -> Self {
-        Runner { config, held: [false; 8] }
+        Runner { config, held: [false; 8], app: String::new() }
+    }
+
+    pub fn set_app(&mut self, app: &str) {
+        if self.app != app {
+            self.app = app.to_string();
+        }
+    }
+
+    /// What `ev` would do now (app, held mods), `Native` when knob actions are off.
+    pub fn action_for(&self, ev: KnobEvent) -> KnobAction {
+        if self.config.enabled {
+            self.config.resolve(&self.app, self.mods(), ev)
+        } else {
+            KnobAction::Native
+        }
     }
 
     pub fn set_config(&mut self, config: KnobConfig) {
@@ -61,7 +78,7 @@ impl Runner {
             }
             InputEvent::OtherConsumer => Decision::PassThrough,
             InputEvent::Knob(e) => {
-                let a = if self.config.enabled { self.config.resolve(self.mods(), e) } else { KnobAction::Native };
+                let a = self.action_for(e);
                 let native = matches!(
                     (&a, e),
                     (KnobAction::Native, _)

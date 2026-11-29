@@ -24,13 +24,18 @@ pub struct Mods {
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Rule {
-    /// `"*"` for every app (per-app rules come in Plan 3b).
+    /// `"*"` for every app, else an app id (macOS bundle id).
     pub app: String,
     #[serde(default)]
     pub mods: Mods,
-    pub left: KnobAction,
-    pub right: KnobAction,
-    pub press: KnobAction,
+    /// A missing cell is blank: the lookup goes on to the next rule
+    /// (an app's blank cells follow "All apps").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<KnobAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<KnobAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<KnobAction>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -48,31 +53,36 @@ impl Default for KnobConfig {
             rules: vec![Rule {
                 app: "*".into(),
                 mods: Mods::default(),
-                left: KnobAction::Native,
-                right: KnobAction::Native,
-                press: KnobAction::Native,
+                left: Some(KnobAction::Native),
+                right: Some(KnobAction::Native),
+                press: Some(KnobAction::Native),
             }],
         }
     }
 }
 
 impl Rule {
-    fn action(&self, ev: KnobEvent) -> &KnobAction {
+    fn action(&self, ev: KnobEvent) -> Option<&KnobAction> {
         match ev {
-            KnobEvent::Left => &self.left,
-            KnobEvent::Right => &self.right,
-            KnobEvent::Press => &self.press,
+            KnobEvent::Left => self.left.as_ref(),
+            KnobEvent::Right => self.right.as_ref(),
+            KnobEvent::Press => self.press.as_ref(),
         }
     }
 }
 
 impl KnobConfig {
-    /// Exact modifier match first, then the no-modifier rule, else Native.
-    pub fn resolve(&self, mods: Mods, ev: KnobEvent) -> KnobAction {
-        let global = |m: Mods| self.rules.iter().find(|r| r.app == "*" && r.mods == m);
-        global(mods)
-            .or_else(|| global(Mods::default()))
-            .map(|r| r.action(ev).clone())
+    /// Per cell, first hit wins: this app + these mods, All apps + these mods,
+    /// this app + no mods, All apps + no mods, else Native. `app` = `""` when
+    /// the frontmost app is unknown (only All-apps rules apply).
+    pub fn resolve(&self, app: &str, mods: Mods, ev: KnobEvent) -> KnobAction {
+        let per_app = !app.is_empty() && app != "*";
+        let none = Mods::default();
+        [(app, mods), ("*", mods), (app, none), ("*", none)]
+            .into_iter()
+            .filter(|(a, _)| *a == "*" || per_app)
+            .find_map(|(a, m)| self.rules.iter().find(|r| r.app == a && r.mods == m).and_then(|r| r.action(ev)))
+            .cloned()
             .unwrap_or(KnobAction::Native)
     }
 

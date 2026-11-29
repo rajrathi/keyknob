@@ -12,7 +12,7 @@ impl Output for Rec {
 
 fn rule(mods: Mods, l: &str, r: &str, p: &str) -> Rule {
     let a = |s: &str| KnobAction::parse(s).unwrap();
-    Rule { app: "*".into(), mods, left: a(l), right: a(r), press: a(p) }
+    Rule { app: "*".into(), mods, left: Some(a(l)), right: Some(a(r)), press: Some(a(p)) }
 }
 fn scroll_cfg() -> KnobConfig {
     KnobConfig {
@@ -105,7 +105,7 @@ fn disabled_config_passes_everything() {
 #[test]
 fn bigger_volume_steps_are_run_not_passed() {
     let mut cfg = KnobConfig::default();
-    cfg.rules[0].right = KnobAction::Volume(3);
+    cfg.rules[0].right = Some(KnobAction::Volume(3));
     let mut r = Runner::new(cfg);
     let mut out = Rec::default();
     assert_eq!(r.handle(Knob(KnobEvent::Right), &mut out), Decision::Swallow);

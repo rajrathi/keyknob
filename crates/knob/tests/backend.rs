@@ -71,7 +71,7 @@ fn frame(code: u16, value: i32) -> Vec<RawEvent> {
 }
 fn scroll_hub() -> (Hub<Rec>, Shared) {
     let mut cfg = KnobConfig::default();
-    cfg.rules[0].right = KnobAction::parse("scroll:down").unwrap();
+    cfg.rules[0].right = Some(KnobAction::parse("scroll:down").unwrap());
     let mut hub = Hub::new(Runner::new(cfg), Rec::default());
     let sink = Shared::default();
     hub.attach_grabbed("/c", Box::new(sink.clone()));
@@ -106,13 +106,13 @@ fn other_media_keys_pass_through_unchanged() {
 #[test]
 fn f15_on_the_keyboard_is_the_knob_press_and_mods_are_tracked() {
     let mut cfg = KnobConfig::default();
-    cfg.rules[0].press = KnobAction::parse("media:play").unwrap();
+    cfg.rules[0].press = Some(KnobAction::parse("media:play").unwrap());
     cfg.rules.push(keyknob_knob::rules::Rule {
         app: "*".into(),
         mods: keyknob_knob::rules::Mods { ctrl: true, ..Default::default() },
-        left: KnobAction::Native,
-        right: KnobAction::Native,
-        press: KnobAction::parse("nothing").unwrap(),
+        left: Some(KnobAction::Native),
+        right: Some(KnobAction::Native),
+        press: Some(KnobAction::parse("nothing").unwrap()),
     });
     let mut hub = Hub::new(Runner::new(cfg), Rec::default());
     hub.on_frame("/k", Role::Listen, &[key(KEY_F15, 1)]);
