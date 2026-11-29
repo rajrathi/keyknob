@@ -32,6 +32,8 @@ pub enum Decision {
 
 pub trait Output {
     fn run(&mut self, a: &KnobAction, ev: KnobEvent);
+    /// App-switcher keys (macOS only; elsewhere nothing).
+    fn switch(&mut self, _o: crate::switcher::SwitchOut) {}
 }
 
 pub struct Runner {
@@ -110,12 +112,22 @@ impl Runner {
     }
 }
 
+/// Work for the output thread, in order.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Job {
+    Run(KnobAction, KnobEvent),
+    Switch(crate::switcher::SwitchOut),
+}
+
 /// Hands actions to another thread, so an input callback (macOS event tap)
 /// returns at once; the receiver runs them with the real output.
-pub struct ChannelOutput(pub std::sync::mpsc::Sender<(KnobAction, KnobEvent)>);
+pub struct ChannelOutput(pub std::sync::mpsc::Sender<Job>);
 
 impl Output for ChannelOutput {
     fn run(&mut self, a: &KnobAction, ev: KnobEvent) {
-        let _ = self.0.send((a.clone(), ev));
+        let _ = self.0.send(Job::Run(a.clone(), ev));
+    }
+    fn switch(&mut self, o: crate::switcher::SwitchOut) {
+        let _ = self.0.send(Job::Switch(o));
     }
 }

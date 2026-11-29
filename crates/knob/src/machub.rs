@@ -5,16 +5,22 @@
 //! macOS can't tell which keyboard sent a media key, so the volume keys of any
 //! keyboard count as knob turns (as on Windows).
 
+use crate::action::KnobAction;
 use crate::mackeys::{held, KVK_F15, NX_SOUND_DOWN, NX_SOUND_UP};
-use crate::rules::{KnobConfig, KnobEvent};
+use crate::rules::{KnobConfig, KnobEvent, Mods};
 use crate::runner::{Decision, InputEvent, ModKey, Output, Runner};
+use crate::switcher::{SwitchOut, Switcher};
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MacEvent {
     /// A media/volume/brightness key (system-defined, aux control).
     Aux { key: u32, down: bool, repeat: bool },
     Key { keycode: u16, down: bool, repeat: bool },
+    /// The user's modifier keys changed (flags-changed event).
+    Flags { flags: u64 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,15 +34,47 @@ pub struct MacHub<O: Output> {
     out: O,
     /// Volume keys whose press was dropped, so their repeats/release are too.
     swallowed: HashSet<u32>,
+    /// Shared with the output thread, which closes it on timeouts.
+    switcher: Arc<Mutex<Switcher>>,
+    config: KnobConfig,
+}
+
+fn mods_of(flags: u64) -> Mods {
+    let [shift, ctrl, alt, win] = held(flags);
+    Mods { shift, ctrl, alt, win }
 }
 
 impl<O: Output> MacHub<O> {
-    pub fn new(config: KnobConfig, out: O) -> Self {
-        MacHub { runner: Runner::new(config), out, swallowed: HashSet::new() }
+    pub fn new(config: KnobConfig, out: O, switcher: Arc<Mutex<Switcher>>) -> Self {
+        MacHub { runner: Runner::new(config.clone()), out, swallowed: HashSet::new(), switcher, config }
     }
 
+    /// A changed config (or knob actions turned off) closes the switcher first.
     pub fn set_config(&mut self, c: KnobConfig) {
+        if c != self.config {
+            self.with_switcher(|s| s.close());
+        }
+        self.config = c.clone();
         self.runner.set_config(c);
+    }
+
+    /// The frontmost app's id (`""` = unknown).
+    pub fn set_app(&mut self, app: &str) {
+        self.runner.set_app(app);
+    }
+
+    fn with_switcher(&mut self, f: impl FnOnce(&mut Switcher) -> Vec<SwitchOut>) {
+        let outs = match self.switcher.lock() {
+            Ok(mut s) => f(&mut s),
+            Err(e) => f(&mut e.into_inner()),
+        };
+        for o in outs {
+            self.out.switch(o);
+        }
+    }
+
+    fn switcher_open(&self) -> bool {
+        self.switcher.lock().map(|s| s.is_open()).unwrap_or(false)
     }
 
     pub fn output(&self) -> &O {
@@ -60,8 +98,14 @@ impl<O: Output> MacHub<O> {
     }
 
     /// `flags` = the modifier keys held right now (CGEventFlags).
-    pub fn handle(&mut self, ev: MacEvent, flags: u64) -> Verdict {
+    pub fn handle(&mut self, ev: MacEvent, flags: u64, now: Instant) -> Verdict {
         match ev {
+            MacEvent::Flags { flags } => {
+                if self.switcher_open() {
+                    self.with_switcher(|s| s.mods_changed(mods_of(flags), now));
+                }
+                Verdict::Pass
+            }
             MacEvent::Aux { key, down, repeat } => {
                 let turn = match key {
                     NX_SOUND_UP => KnobEvent::Right,
@@ -71,6 +115,20 @@ impl<O: Output> MacHub<O> {
                 match (down, repeat) {
                     (true, false) => {
                         self.sync_mods(flags);
+                        // the switcher comes before the rules: while it's open
+                        // Keyknob's own ⌘ is in `flags`, and any turn steps it
+                        let step = if self.switcher_open() {
+                            Some(turn == KnobEvent::Right)
+                        } else if let KnobAction::Apps { next } = self.runner.action_for(turn) {
+                            Some(next)
+                        } else {
+                            None
+                        };
+                        if let Some(next) = step {
+                            self.with_switcher(|s| s.step(next, mods_of(flags), now));
+                            self.swallowed.insert(key);
+                            return Verdict::Drop;
+                        }
                         if self.runner.handle(InputEvent::Knob(turn), &mut self.out) == Decision::Swallow {
                             self.swallowed.insert(key);
                             Verdict::Drop
@@ -97,8 +155,13 @@ impl<O: Output> MacHub<O> {
             }
             MacEvent::Key { keycode: KVK_F15, down, repeat } => {
                 if down && !repeat {
-                    self.sync_mods(flags);
-                    self.runner.handle(InputEvent::Knob(KnobEvent::Press), &mut self.out);
+                    if self.switcher_open() {
+                        // a press while switching picks the app, nothing else
+                        self.with_switcher(|s| s.close());
+                    } else {
+                        self.sync_mods(flags);
+                        self.runner.handle(InputEvent::Knob(KnobEvent::Press), &mut self.out);
+                    }
                 }
                 // F15 is the knob press: never let it reach apps (macOS may
                 // treat it as a brightness key)

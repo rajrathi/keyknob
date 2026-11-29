@@ -132,7 +132,7 @@ extern "C" fn callback(_proxy: CGEventTapProxy, etype: u32, event: CGEventRef, u
         }
     }
     let flags = unsafe { CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) };
-    match hub.handle(ev, flags) {
+    match hub.handle(ev, flags, std::time::Instant::now()) {
         Verdict::Pass => event,
         Verdict::Drop => std::ptr::null_mut(),
     }
@@ -165,15 +165,18 @@ fn run(config: Arc<RwLock<KnobConfig>>, st: Arc<Mutex<BackendStatus>>) {
         .name("keyknob-actions".into())
         .spawn(move || {
             let mut out = MacOutput::new();
-            for (a, ev) in rx {
-                out.run(&a, ev);
+            for job in rx {
+                match job {
+                    crate::runner::Job::Run(a, ev) => out.run(&a, ev),
+                    crate::runner::Job::Switch(o) => out.switch(o),
+                }
             }
         })
         .expect("spawn actions thread");
 
     let current = config.read().map(|c| c.clone()).unwrap_or_default();
     let tap: &'static Tap = Box::leak(Box::new(Tap {
-        hub: Mutex::new(MacHub::new(current.clone(), ChannelOutput(tx))),
+        hub: Mutex::new(MacHub::new(current.clone(), ChannelOutput(tx), Arc::new(Mutex::new(crate::switcher::Switcher::new())))),
         config,
         current: Mutex::new(current),
         port: Mutex::new(std::ptr::null_mut()),
